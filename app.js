@@ -53,6 +53,7 @@ const S = {
   cfg: ls.get('cfg', null),
   sec: 'all', id: '', home: true, // หมวดที่เลือกใน panel; home = มือถือกำลังแสดง panel
   open: null, edit: false, find: '', tag: '',
+  renaming: false, target: null, // กำลังแก้ชื่อจากเมนู และหัวข้อที่กำลังแก้
   adding: '', // ช่องเพิ่มที่เปิดอยู่: 'topic', 'conf' หรือ 'sub:' + id หัวข้อหลัก
   unfold: ls.get('unfold', []), // หัวข้อหลักที่กางหัวข้อย่อยอยู่ในเครื่องนี้
   width: ls.get('width', 270), zoom: ls.get('zoom', 1),
@@ -76,6 +77,7 @@ const topicTree = () => { const l = lists().topic; return siblings(l, '').flatMa
 const topicName = id => [nameIn('topic', parentOf(id)), nameIn('topic', id)].filter(Boolean).join(' › ');
 /* เรียงพี่น้องกลุ่มเดียวกันใหม่ตาม ids โดยหัวข้ออื่นอยู่ที่เดิม */
 function reorder(sec, ids) {
+  if (sec === 'pin') return saveList(sec, ids);
   const l = lists()[sec], group = new Set(ids), byId = new Map(l.map(t => [t.id, t])); let n = 0;
   saveList(sec, l.map(t => group.has(t.id) ? byId.get(ids[n++]) : t));
 }
@@ -83,10 +85,13 @@ const kindId = i => ({ 'Grand round': 'grand', 'Interesting case': 'case' }[i.ki
 /* รายการนี้อยู่ในหมวดนั้นไหม */
 const within = (i, sec, id) => sec === 'topic' ? (id === 'none' ? i.type === 'note' && !topicName(i.topic) : i.topic === id || parentOf(i.topic) === id)
   : sec === 'conf' ? i.type === 'case' && (id === 'none' ? !nameIn('conf', kindId(i)) : kindId(i) === id) : true;
+/* หมุดเก็บเป็น 'topic:id' หรือ 'conf:id' ใน item เดียวกับรายการหัวข้อ ทุกเครื่องจึงเห็นเหมือนกัน */
+const pins = () => ((S.items[TOPICS_ID] || {}).pins || []).filter(k => nameIn(...splitKey(k)));
+const splitKey = k => { const n = k.indexOf(':'); return [k.slice(0, n), k.slice(n + 1)]; };
 function saveList(sec, list) {
   const it = S.items[TOPICS_ID] || (S.items[TOPICS_ID] = { id: TOPICS_ID, rev: 0, type: 'topics' });
   it.list = lists().topic; it.v = TOPICS_V;
-  it[sec === 'topic' ? 'list' : 'conf'] = list; touch(it);
+  it[{ topic: 'list', conf: 'conf', pin: 'pins' }[sec]] = list; touch(it);
 }
 const persist = () => { ls.set('items', S.items); ls.set('dirty', S.dirty); };
 
@@ -133,6 +138,8 @@ async function sync() {
             const theirs = lists()[sec], have = new Set(theirs.map(t => t.id)), extra = (mine[k] || []).filter(t => !have.has(t.id) && !base.some(b => b.id === t.id));
             if (extra.length) { S.items[id][k] = [...theirs, ...extra]; if (k === 'list') S.items[id].v = TOPICS_V; more = true; }
           }
+          const kept = r.item.pins || [], extra = (mine.pins || []).filter(k => !kept.includes(k));
+          if (extra.length) { S.items[id].pins = [...kept, ...extra]; more = true; }
           if (more) S.dirty[id] = 1;
         } else if (!mine.deleted) {
           const copy = { ...mine, id: uid(), rev: 0, title: (mine.title || '') + ' (ฉบับจากเครื่องนี้)' };
@@ -216,31 +223,34 @@ function rowsHtml() {
 }
 const headName = () => S.sec === 'all' ? 'ทั้งหมด' : S.id === 'none' ? 'ไม่ระบุ' + SEC[S.sec].word : nameIn(S.sec, S.id);
 const MENU = '<button class="link tomenu" data-act="home">‹ เมนู</button>';
-const themeHtml = () => `<div class="themes" role="group" aria-label="ธีม">${[['light', 'สว่าง'], ['dark', 'มืด'], ['auto', 'ตามเครื่อง']].map(([k, v]) => `<button data-act="theme" data-v="${k}" aria-pressed="${ls.get('theme', 'auto') === k}">${v}</button>`).join('')}</div>`;
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+const themeLabel = () => isDark() ? 'เปลี่ยนเป็นธีมสว่าง' : 'เปลี่ยนเป็นธีมมืด';
+const barHtml = () => `<header class="bar${S.home ? '' : ' away'}"><b>Cardio Note</b><button class="sun" data-act="theme" aria-label="${themeLabel()}"></button><button data-act="zoom" data-v="-1" aria-label="ลดขนาดอักษร">A−</button><button class="up" data-act="zoom" data-v="1" aria-label="เพิ่มขนาดอักษร">A+</button></header>`;
 function panelHtml() {
   const items = live(), qs = allQs(), L = lists();
   const row = (sec, id, name, n, own) => `<button class="tp" data-act="go" data-sec="${sec}" data-v="${esc(id)}"${own ? ' data-own' : ''} aria-current="${S.sec === sec && S.id === id}"><span>${esc(name)}</span><small>${n || ''}</small></button>`;
+  const line = (html, fold = '') => `<div class="trow">${html}${fold}${S.renaming ? '<i class="pen"></i>' : ''}<i class="hd"></i></div>`;
   const inTopic = {}, up = Object.fromEntries(L.topic.map(t => [t.id, parentOf(t.id, L.topic)]));
   items.forEach(i => { for (const id of [i.topic, up[i.topic]]) if (id) inTopic[id] = (inTopic[id] || 0) + 1; });
   const count = (sec, id) => sec === 'topic' && id !== 'none' ? inTopic[id] : items.filter(i => within(i, sec, id)).length;
   const adder = (key, ph, label) => S.adding === key ? `<form id="tpform"><input class="in" id="tpin" placeholder="${ph}" aria-label="${ph}" maxlength="80"><div class="two"><button type="button" class="btn" data-act="listadd" data-v="">ยกเลิก</button><button class="btn pri">เพิ่ม</button></div></form>` : `<button class="tp link" data-act="listadd" data-v="${esc(key)}">${label}</button>`;
-  const leaf = (sec, t) => `<div class="unit" data-v="${esc(t.id)}">${row(sec, t.id, t.name, count(sec, t.id), true)}</div>`;
+  const leaf = (sec, t) => `<div class="unit" data-v="${esc(t.id)}">${line(row(sec, t.id, t.name, count(sec, t.id), true))}</div>`;
   const branch = t => {
     const subs = siblings(L.topic, t.id), key = 'sub:' + t.id, open = S.adding === key || (subs.length && S.unfold.includes(t.id));
-    return `<div class="unit" data-v="${esc(t.id)}"><div class="trow">${subs.length ? `<button class="twist" data-act="twist" data-v="${esc(t.id)}" aria-expanded="${!!open}" aria-label="หัวข้อย่อยของ ${esc(t.name)}"></button>` : '<i class="twist"></i>'}${row('topic', t.id, t.name, count('topic', t.id), true)}</div>
+    return `<div class="unit" data-v="${esc(t.id)}">${line(row('topic', t.id, t.name, count('topic', t.id), true), subs.length ? `<button class="twist" data-act="twist" data-v="${esc(t.id)}" aria-expanded="${!!open}" aria-label="หัวข้อย่อยของ ${esc(t.name)}"></button>` : '')}
     ${open ? `<div class="subs"><div class="own" data-sec="topic">${subs.map(x => leaf('topic', x)).join('')}</div>${adder(key, 'ชื่อหัวข้อย่อยใหม่', '+ เพิ่มหัวข้อย่อย')}</div>` : ''}</div>`;
   };
-  const section = sec => `<h3>${SEC[sec].title}</h3><div class="own" data-sec="${sec}">${sec === 'topic' ? siblings(L.topic, '').map(branch).join('') : L[sec].map(t => leaf(sec, t)).join('')}</div>${count(sec, 'none') ? row(sec, 'none', 'ไม่ระบุ' + SEC[sec].word, count(sec, 'none')) : ''}
+  const section = sec => `<h3>${SEC[sec].title}<button data-act="renaming" aria-pressed="${S.renaming}">${S.renaming ? 'เสร็จ' : 'แก้ชื่อ'}</button></h3><div class="own" data-sec="${sec}">${sec === 'topic' ? siblings(L.topic, '').map(branch).join('') : L[sec].map(t => leaf(sec, t)).join('')}</div>${count(sec, 'none') ? row(sec, 'none', 'ไม่ระบุ' + SEC[sec].word, count(sec, 'none')) : ''}
   ${adder(sec, SEC[sec].ph, SEC[sec].add)}`;
-  return `<aside class="topics" aria-label="เมนู"><div class="tphead"><b>Cardio Note</b><button data-act="zoom" data-v="-1" aria-label="ลดขนาดอักษร">−</button><span aria-live="polite">${Math.round(S.zoom * 100)}%</span><button data-act="zoom" data-v="1" aria-label="เพิ่มขนาดอักษร">+</button></div>
-  <div class="tplist">${row('all', '', 'ทั้งหมด', items.length)}${section('topic')}${section('conf')}
+  const pinned = pins().map(k => { const [sec, id] = splitKey(k); return `<div class="unit" data-v="${esc(k)}">${line(row(sec, id, nameIn(sec, id), count(sec, id), true))}</div>`; }).join('');
+  return `<aside class="topics" aria-label="เมนู"><div class="tplist">${row('all', '', 'ทั้งหมด', items.length)}${pinned && `<h3>ปักหมุด</h3><div class="own" data-sec="pin">${pinned}</div>`}${section('topic')}${section('conf')}
   <h3>คำถาม</h3>${row('quiz', '', 'ทุกระดับ', qs.length)}${Object.entries(LV).map(([k, v]) => row('quiz', k, v, qs.filter(x => x.q.lv === k).length)).join('')}
-  <p class="muted tiphint">กดค้างที่หัวข้อแล้วลากเพื่อสลับลำดับ</p></div><div class="tpfoot">${themeHtml()}<button class="sync" data-act="settings">${syncText()}</button></div></aside>
+  <p class="muted tiphint">ลากที่สัญลักษณ์ <i class="hd"></i> เพื่อสลับลำดับ</p></div><div class="tpfoot"><button class="sync" data-act="settings">${syncText()}</button></div></aside>
   <div id="grip" role="separator" aria-orientation="vertical" aria-label="ปรับความกว้าง panel" tabindex="0"></div>`;
 }
 function listHtml() {
   const tags = [...new Set(live('note').filter(i => within(i, S.sec, S.id)).flatMap(i => i.tags || []))].sort();
-  return `${MENU}<div class="head wrap"><h1>${esc(headName())}</h1>${SEC[S.sec] && S.id !== 'none' ? `<button class="link sub" data-act="listedit">แก้ไข${word()}</button>` : ''}<button class="link" data-act="new">${S.sec === 'conf' ? '+ จดใหม่' : '+ เพิ่ม'}</button></div>
+  return `${MENU}<div class="head wrap"><h1>${esc(headName())}</h1>${SEC[S.sec] && S.id !== 'none' ? `<button class="link sub" data-act="listedit">แก้ไข${word()}</button><button class="link sub" data-act="pin">${pins().includes(S.sec + ':' + S.id) ? 'เลิกปักหมุด' : 'ปักหมุด'}</button>` : ''}<button class="link" data-act="new">${S.sec === 'conf' ? '+ จดใหม่' : '+ เพิ่ม'}</button></div>
   <input class="in" id="find" type="search" placeholder="ค้นหา note, คำถาม, tag" aria-label="ค้นหา" value="${esc(S.find)}">
   ${tags.length ? `<div class="chips">${['', ...tags].map(t => `<button class="chip" data-act="tag" data-v="${esc(t)}" aria-pressed="${S.tag === t}">${esc(t || 'ทุก tag')}</button>`).join('')}</div>` : ''}
   <div id="rows">${rowsHtml()}</div>`;
@@ -312,7 +322,7 @@ function render() {
   const it = S.open && S.items[S.open];
   const main = S.sec === 'quiz' ? `<section class="pane"><div class="inner">${quizHtml()}</div></section>`
     : `<section class="pane list${it ? ' split' : ''}"><div class="inner">${listHtml()}</div></section>` + (it ? `<section class="pane"><div class="inner">${S.edit ? editHtml(it) : viewHtml(it)}</div></section>` : '');
-  $('#app').innerHTML = `<main class="${it && S.sec !== 'quiz' ? 'has-detail' : ''}${S.home ? ' home' : ''}">${panelHtml()}${main}</main>`;
+  $('#app').innerHTML = `${barHtml()}<main class="${it && S.sec !== 'quiz' ? 'has-detail' : ''}${S.home ? ' home' : ''}">${panelHtml()}${main}</main>`;
   $('.tplist').scrollTop = py;
   loadPhotos();
 }
@@ -417,28 +427,32 @@ function leave() { // รายการที่เปิดใหม่แต�
   S.edit = false;
 }
 function unfold(id, on) { S.unfold = S.unfold.filter(x => x !== id); if (on) S.unfold.push(id); ls.set('unfold', S.unfold); }
-const word = () => S.sec === 'topic' && parentOf(S.id) ? 'หัวข้อย่อย' : SEC[S.sec].word;
+const word = (sec = S.sec, id = S.id) => sec === 'topic' && parentOf(id) ? 'หัวข้อย่อย' : SEC[sec].word;
 const ACT = {
   home() { leave(); S.home = true; S.open = null; render(); },
-  go(b) { leave(); S.sec = b.dataset.sec; S.id = b.dataset.v; if (S.sec === 'topic' && matchMedia('(min-width:900px)').matches) unfold(S.id, true); S.home = false; S.open = null; S.find = ''; S.tag = ''; if (S.sec === 'quiz') { S.quiz.src = ''; deal(); } render(); sync(); },
+  renaming() { S.renaming = !S.renaming; repaint(); },
+  go(b) {
+    if (S.renaming && b.dataset.own !== undefined) return ACT.listedit(b);
+    S.renaming = false; leave(); S.sec = b.dataset.sec; S.id = b.dataset.v; if (S.sec === 'topic' && matchMedia('(min-width:900px)').matches) unfold(S.id, true); S.home = false; S.open = null; S.find = ''; S.tag = ''; if (S.sec === 'quiz') { S.quiz.src = ''; deal(); } render(); sync(); },
+  pin() { const k = S.sec + ':' + S.id, l = pins(), on = l.includes(k); saveList('pin', on ? l.filter(x => x !== k) : [...l, k]); repaint(); toast(on ? 'เลิกปักหมุดแล้ว' : 'ปักหมุดไว้บนสุดของเมนูแล้ว'); },
   twist(b) { const id = b.dataset.v; unfold(id, !S.unfold.includes(id)); repaint(); const n = [...document.querySelectorAll('.twist[data-v]')].find(x => x.dataset.v === id); if (n) n.focus({ preventScroll: true }); },
-  subadd() { const id = S.id; closeModal(); S.home = true; unfold(id, true); ACT.listadd({ dataset: { v: 'sub:' + id } }); },
+  subadd() { const { id } = S.target; closeModal(); S.home = true; S.renaming = false; unfold(id, true); ACT.listadd({ dataset: { v: 'sub:' + id } }); },
   listadd(b) { S.adding = b.dataset.v; repaint(); if (S.adding) { $('#tpin').focus(); $('#tpform').scrollIntoView({ block: 'nearest' }); } },
-  listedit() {
-    const w = word();
-    $('#modal').innerHTML = `<div class="inner"><div class="head"><button class="link" data-act="closemodal">ยกเลิก</button><h1>แก้${w}</h1></div><label class="f">ชื่อ${w}<input class="in" id="tname" maxlength="80" value="${esc(headName())}"></label><button class="btn pri wide" data-act="listsave">บันทึก</button>${S.sec === 'topic' && !parentOf(S.id) ? '<button class="btn wide" data-act="subadd">+ เพิ่มหัวข้อย่อย</button>' : ''}<button class="btn wide" data-act="listdel">ลบ${w}นี้</button></div>`;
+  listedit(b) {
+    const { sec, id } = S.target = b.dataset.sec ? { sec: b.dataset.sec, id: b.dataset.v } : { sec: S.sec, id: S.id }, w = word(sec, id);
+    $('#modal').innerHTML = `<div class="inner"><div class="head"><button class="link" data-act="closemodal">ยกเลิก</button><h1>แก้${w}</h1></div><label class="f">ชื่อ${w}<input class="in" id="tname" maxlength="80" value="${esc(nameIn(sec, id))}"></label><button class="btn pri wide" data-act="listsave">บันทึก</button>${sec === 'topic' && !parentOf(id) ? '<button class="btn wide" data-act="subadd">+ เพิ่มหัวข้อย่อย</button>' : ''}<button class="btn wide" data-act="listdel">ลบ${w}นี้</button></div>`;
   },
-  listsave() { const v = $('#tname').value.trim(); if (!v) return toast('ใส่ชื่อก่อน'); saveList(S.sec, lists()[S.sec].map(t => t.id === S.id ? { ...t, name: v } : t)); closeModal(); repaint(); },
+  listsave() { const v = $('#tname').value.trim(); if (!v) return toast('ใส่ชื่อก่อน'); const { sec, id } = S.target; saveList(sec, lists()[sec].map(t => t.id === id ? { ...t, name: v } : t)); closeModal(); repaint(); },
   listdel() {
-    const w = word(), id = S.id, p = S.sec === 'topic' ? parentOf(id) : '', subs = S.sec === 'topic' && !p ? siblings(lists().topic, id).length : 0;
-    if (!confirm(`ลบ${w} "${headName()}"${subs ? ` และหัวข้อย่อย ${subs} หัวข้อ` : ''}? สิ่งที่จดไว้ข้างในยังอยู่ และจะย้ายไป "${p ? nameIn('topic', p) : 'ไม่ระบุ' + w}"`)) return;
+    const { sec, id } = S.target, w = word(sec, id), p = sec === 'topic' ? parentOf(id) : '', subs = sec === 'topic' && !p ? siblings(lists().topic, id).length : 0;
+    if (!confirm(`ลบ${w} "${nameIn(sec, id)}"${subs ? ` และหัวข้อย่อย ${subs} หัวข้อ` : ''}? สิ่งที่จดไว้ข้างในยังอยู่ และจะย้ายไป "${p ? nameIn('topic', p) : 'ไม่ระบุ' + w}"`)) return;
     if (p) live().filter(i => i.topic === id).forEach(i => { i.topic = p; touch(i); });
-    saveList(S.sec, lists()[S.sec].filter(t => t.id !== id && t.p !== id));
-    if (p) S.id = p; else { S.sec = 'all'; S.id = ''; }
+    saveList(sec, lists()[sec].filter(t => t.id !== id && t.p !== id));
+    if (p && S.sec === sec && S.id === id) S.id = p; // หัวข้อหลักที่ถูกลบ render() พากลับไปหน้า "ทั้งหมด" เอง
     closeModal(); render();
   },
-  theme(b) { ls.set('theme', b.dataset.v); applyTheme(); document.querySelectorAll('.themes button').forEach(x => x.setAttribute('aria-pressed', x === b)); },
-  zoom(b) { S.zoom = Math.min(1.6, Math.max(.8, Math.round((S.zoom + .1 * b.dataset.v) * 10) / 10)); ls.set('zoom', S.zoom); look(); $('.tphead span').textContent = Math.round(S.zoom * 100) + '%'; },
+  theme(b) { ls.set('theme', isDark() ? 'light' : 'dark'); applyTheme(); b.setAttribute('aria-label', themeLabel()); },
+  zoom(b) { S.zoom = Math.min(1.6, Math.max(.8, Math.round((S.zoom + .1 * b.dataset.v) * 10) / 10)); ls.set('zoom', S.zoom); look(); toast(`ขนาดอักษร ${Math.round(S.zoom * 100)}%`); },
   tag(b) { S.tag = b.dataset.v; repaint(); },
   open(b) { leave(); S.home = false; S.open = b.dataset.id; render(); },
   back() { leave(); S.open = null; render(); },
@@ -501,11 +515,12 @@ function endDrag(save) {
   repaint();
 }
 document.addEventListener('pointerdown', e => {
-  const el = e.target.closest('[data-own]');
+  const el = e.target.closest('.hd, [data-own]');
   if (e.target.id === 'grip') { e.preventDefault(); e.target.setPointerCapture(e.pointerId); e.target.classList.add('on'); return; }
-  if (!el || e.button) return;
-  const unit = el.closest('.unit');
+  const unit = el && el.closest('.unit');
+  if (!unit || e.button) return;
   hold = { el: unit, was: [...unit.parentNode.children].map(c => c.dataset.v), x: e.clientX, y: e.clientY, id: e.pointerId, t: setTimeout(startDrag, 350) };
+  if (e.target.matches('.hd')) startDrag(); // จับที่จุดแล้วลากได้ทันที
 });
 document.addEventListener('pointermove', e => {
   const g = $('#grip.on');
@@ -522,14 +537,14 @@ document.addEventListener('pointermove', e => {
 document.addEventListener('pointerup', () => { const g = $('#grip.on'); if (g) { g.classList.remove('on'); ls.set('width', S.width); } endDrag(true); });
 document.addEventListener('pointercancel', () => { const g = $('#grip.on'); if (g) g.classList.remove('on'); endDrag(false); });
 document.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
-document.addEventListener('contextmenu', e => { if (e.target.closest('[data-own]') && (drag || hold)) e.preventDefault(); });
+document.addEventListener('contextmenu', e => { if (e.target.closest('.unit') && (drag || hold)) e.preventDefault(); });
 document.addEventListener('keydown', e => {
   if (e.target.id === 'grip' && /^Arrow(Left|Right)$/.test(e.key)) { setWidth(S.width + (e.key === 'ArrowLeft' ? -20 : 20)); ls.set('width', S.width); }
   if (e.altKey && /^Arrow(Up|Down)$/.test(e.key) && e.target.matches('[data-own]')) {
     e.preventDefault();
-    const { sec, v } = e.target.dataset, ids = [...e.target.closest('.own').children].map(c => c.dataset.v), a = ids.indexOf(v), b = a + (e.key === 'ArrowUp' ? -1 : 1);
+    const own = e.target.closest('.own'), sec = own.dataset.sec, v = e.target.closest('.unit').dataset.v, ids = [...own.children].map(c => c.dataset.v), a = ids.indexOf(v), b = a + (e.key === 'ArrowUp' ? -1 : 1);
     if (!ids[b]) return;
-    [ids[a], ids[b]] = [ids[b], ids[a]]; reorder(sec, ids); repaint(); [...document.querySelectorAll('[data-own]')].find(x => x.dataset.sec === sec && x.dataset.v === v).focus();
+    [ids[a], ids[b]] = [ids[b], ids[a]]; reorder(sec, ids); repaint(); [...document.querySelectorAll('.unit')].find(x => x.dataset.v === v && x.parentNode.dataset.sec === sec).querySelector('[data-own]').focus();
   }
 });
 document.addEventListener('submit', e => {
