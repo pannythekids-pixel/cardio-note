@@ -512,15 +512,16 @@ function quizHtml() {
   <label class="ck"><input type="checkbox" id="qhide"${z.hide ? ' checked' : ''}> ซ่อนข้อที่ถามแล้ว</label>${body}`;
 }
 
+let listAt = '';
 function render() {
-  const py = ($('.tplist') || {}).scrollTop || 0;
+  const py = ($('.tplist') || {}).scrollTop || 0, ly = ($('.list') || {}).scrollTop || 0, was = listAt;
   if (S.open && (!S.items[S.open] || S.items[S.open].deleted)) { S.open = null; S.edit = false; }
   if (SEC[S.sec] && S.id !== 'none' && !nameIn(S.sec, S.id)) { S.sec = 'all'; S.id = ''; }
   const it = S.open && S.items[S.open];
   const main = S.sec === 'quiz' ? `<section class="pane"><div class="inner">${quizHtml()}</div></section>`
     : `<section class="pane list${it ? ' split' : ''}"><div class="inner">${listHtml()}</div></section>` + (it ? `<section class="pane note${S.edit ? '' : ' read'}"><div class="inner">${S.edit ? editHtml(it) : viewHtml(it)}</div></section>` : '');
   $('#app').innerHTML = `${barHtml()}<main class="${it && S.sec !== 'quiz' ? 'has-detail' : ''}${S.home ? ' home' : ''}${S.full && S.edit && it ? ' full' : ''}${S.drawer && it ? ' drawer' : ''}">${panelHtml()}${main}${it ? '<div class="scrim" data-act="drawer"></div>' : ''}</main>`;
-  $('.tplist').scrollTop = py;
+  $('.tplist').scrollTop = py; listAt = S.sec + ':' + S.id; if ($('.list') && listAt === was) $('.list').scrollTop = ly; // เปิด note แล้วรายการอยู่ที่เดิม
   loadPhotos(); document.querySelectorAll('.qe textarea').forEach(grow); placePick();
 }
 const regrow = () => document.querySelectorAll('.qe textarea').forEach(grow);
@@ -668,8 +669,10 @@ async function offerSmall(item, id, c, size) {
 }
 /* ป้ายขนาดไฟล์ลอยบนมุมรูป ไม่กินที่ข้อความ: หลังวางขึ้นมาครู่หนึ่งแล้วจางไป ส่วนตอนชี้เมาส์อยู่จนเลื่อนออก */
 const picEl = id => document.querySelector(`.note [data-pi="${id}"], .note [data-photo="${id}"]`);
+/* ขอบล่างของส่วนที่ค้างอยู่บน note ข้อความที่อยู่เหนือเส้นนี้ถูกบังอยู่ */
+const noteTop = () => Math.max($('.note').getBoundingClientRect().top, ...[...document.querySelectorAll('.note .inner>:is(.head,.tb)')].map(x => x.getBoundingClientRect().bottom));
 function placeTag(d, m) {
-  const r = m && m.isConnected && m.getBoundingClientRect(), box = r && $('.note') && $('.note').getBoundingClientRect(); d.hidden = !box || !r.width || r.bottom > box.bottom || r.bottom < box.top + 24 || !!$('#modal').firstChild;
+  const r = m && m.isConnected && m.getBoundingClientRect(), box = r && $('.note') && $('.note').getBoundingClientRect(); d.hidden = !box || !r.width || r.bottom > box.bottom || r.bottom < noteTop() + 24 || !!$('#modal').firstChild;
   if (!d.hidden) { d.style.left = r.left + 4 + 'px'; d.style.top = r.bottom - d.offsetHeight - 4 + 'px'; }
 }
 function newTag(text) { const d = document.createElement('div'); d.className = 'ftag'; d.textContent = text; document.body.append(d); return d; }
@@ -693,7 +696,7 @@ function placePick() {
   if (!d) { d = document.createElement('div'); d.id = 'pick'; d.setAttribute('role', 'status'); document.body.append(d); }
   const html = `<span>${picks.length > 1 ? picks.length + ' รูป รวม' : 'รูปนี้'} ${sum(p => p.size)}</span><button class="chip" data-act="pickbig">Original</button><button class="chip" data-act="picksmall">ลดขนาด เหลือ ${sum(p => p.small.size)}</button>`;
   if (d.dataset.html !== html) { d.innerHTML = html; d.dataset.html = html; }
-  const r = m && m.getBoundingClientRect(), box = $('.note').getBoundingClientRect(); d.hidden = !r || r.bottom < box.top + 60 || r.top > innerHeight - 60 || !!$('#modal').firstChild;
+  const r = m && m.getBoundingClientRect(), top = noteTop(); d.hidden = !r || r.bottom < top + 44 || r.top > innerHeight - 60 || !!$('#modal').firstChild;
   if (!d.hidden) { d.style.left = Math.max(8, Math.min(r.left, innerWidth - d.offsetWidth - 8)) + 'px'; d.style.top = Math.min(r.bottom + 6, innerHeight - d.offsetHeight - 8) + 'px'; }
 }
 document.addEventListener('scroll', () => { if (picks.length) placePick(); }, true); addEventListener('resize', () => { if (picks.length) placePick(); });
