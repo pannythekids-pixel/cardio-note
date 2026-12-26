@@ -140,8 +140,15 @@ figcaption{font-size:0.9375rem;color:var(--sub);margin-top:4px;display:flex;gap:
 }
 /* คอมที่มีเมาส์: ดินสอขึ้นเฉพาะแถวที่ชี้อยู่ */
 @media (hover:hover) and (min-width:900px){.pen{opacity:0}.trow:hover .pen,.trow:focus-within .pen{opacity:1}}
+/* แอปที่ติดตั้งบน iPhone (iOS 26 ขึ้นไป): iOS เบลอขอบบนของหน้า เว้นแต่มีแถบสีทึบแบบ fixed เต็มความกว้างและสูงเกิน 10px อยู่บนสุด */
+#edge{display:none}
+@media (display-mode:standalone) and (hover:none){
+ #edge{display:block;position:fixed;z-index:9;top:0;left:0;right:0;height:12px;background-color:var(--card);pointer-events:none}
+ body{background:var(--card)}.bar{padding-top:calc(env(safe-area-inset-top) + 12px)}.tb{padding-top:14px}
+}
 /* มือถือแนวนอน: ไม่มี note เปิดอยู่ เห็นเมนูคู่กับรายการ / เปิด note แล้ว note เต็มจอ ปุ่ม ☰ เลื่อนทั้งสองมาทับ เว้นที่ให้ Dynamic Island ทั้งสองข้าง */
 @media (orientation:landscape) and (min-width:560px) and (max-height:500px) and (hover:none){
+ #edge{display:none}.tb{padding-top:8px}
  main{position:relative;overflow:hidden;--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px)}
  .bar.away{display:flex}.bar:has(+.has-detail){display:none}.bar{padding:4px calc(env(safe-area-inset-right) + 14px) 4px calc(env(safe-area-inset-left) + 18px)}
  .topics{display:flex;flex:0 0 calc(var(--l) + 290px);border-right:1px solid var(--line)}.tplist,.tpfoot{padding-left:calc(var(--l) + 8px)}
