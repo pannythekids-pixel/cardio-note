@@ -543,15 +543,19 @@ const vv = window.visualViewport;
 let kbH = 0;
 function keyboard() {
   const h = document.documentElement, on = vv.scale < 1.05 && h.clientHeight - vv.height > 120 && !!document.activeElement.closest('#app :is(input,textarea,select,.ce)');
-  h.classList.toggle('kb', on); if (!on) { kbH = 0; return; }
+  const side = on && document.activeElement.matches('.note :is(.ce,.qe textarea)'), was = h.classList.contains('typing');
+  h.classList.toggle('kb', on); h.classList.toggle('typing', side); if (!on) { kbH = 0; return; }
   h.style.setProperty('--kt', vv.offsetTop + 'px'); h.style.setProperty('--kh', vv.height + 'px');
-  if (vv.height !== kbH) { kbH = vv.height; seeCaret(); }
+  if (vv.height !== kbH || side !== was) { kbH = vv.height; seeCaret(); }
 }
+/* บรรทัดที่พิมพ์ต้องเห็นเต็มบรรทัดเสมอ ถ้าที่เหลือน้อยมากให้ถือขอบบนเป็นหลัก */
 function seeCaret() {
   const t = document.activeElement, n = $('.note'); if (!n || !t.matches('.note :is(textarea,.ce)')) return;
-  const y = t.getBoundingClientRect().top + caretTop(t), low = n.getBoundingClientRect().bottom - 48, top = noteTop() + 8;
+  const line = parseFloat(getComputedStyle(t).lineHeight), y = t.getBoundingClientRect().top + caretTop(t), top = noteTop() + 6, low = Math.max(top, n.getBoundingClientRect().bottom - line - 4);
   if (y > low) n.scrollTop += y - low; else if (y < top) n.scrollTop -= top - y;
 }
+document.addEventListener('selectionchange', () => { if (kbH && getSelection().isCollapsed) requestAnimationFrame(seeCaret); });
+document.addEventListener('focusin', e => { if (kbH && e.target.matches('input,textarea,select,.ce')) keyboard(); });
 if (vv) { vv.addEventListener('resize', keyboard); vv.addEventListener('scroll', keyboard); }
 const regrow = () => document.querySelectorAll('.qe textarea').forEach(grow);
 /* ช่อง Q&A สูงตามข้อความ */
@@ -700,7 +704,7 @@ async function offerSmall(item, id, c, size) {
 /* ป้ายขนาดไฟล์ลอยบนมุมรูป ไม่กินที่ข้อความ: หลังวางขึ้นมาครู่หนึ่งแล้วจางไป ส่วนตอนชี้เมาส์อยู่จนเลื่อนออก */
 const picEl = id => document.querySelector(`.note [data-pi="${id}"], .note [data-photo="${id}"]`);
 /* ขอบล่างของส่วนที่ค้างอยู่บน note ข้อความที่อยู่เหนือเส้นนี้ถูกบังอยู่ */
-const noteTop = () => Math.max($('.note').getBoundingClientRect().top, ...[...document.querySelectorAll('.note .inner>:is(.head,.tb)')].map(x => x.getBoundingClientRect().bottom));
+const noteTop = () => Math.max($('.note').getBoundingClientRect().top, ...[...document.querySelectorAll('.note .inner>:is(.head,.tb)')].filter(x => getComputedStyle(x).position === 'sticky').map(x => x.getBoundingClientRect().bottom));
 function placeTag(d, m) {
   const r = m && m.isConnected && m.getBoundingClientRect(), box = r && $('.note') && $('.note').getBoundingClientRect(); d.hidden = !box || !r.width || r.bottom > box.bottom || r.bottom < noteTop() + 24 || !!$('#modal').firstChild;
   if (!d.hidden) { d.style.left = r.left + 4 + 'px'; d.style.top = r.bottom - d.offsetHeight - 4 + 'px'; }
@@ -1165,7 +1169,7 @@ function format(t, what) {
   if (a === b) { const p = Math.max(from, a + now[0].length - old[0].length); t.setSelectionRange(p, p); } else t.setSelectionRange(from, end);
 }
 document.addEventListener('focusin', e => { if (e.target.matches(FIELD)) lastT = e.target; });
-document.addEventListener('mousedown', e => { if (e.target.closest('.tb, #pick')) e.preventDefault(); }); // กดปุ่มแล้วเคอร์เซอร์อยู่ที่เดิม
+document.addEventListener('mousedown', e => { if (e.target.closest('.tb, #pick, .typing .note .head button')) e.preventDefault(); }); // กดปุ่มแล้วเคอร์เซอร์อยู่ที่เดิม
 /* กล่อง: Enter ที่บรรทัดแรกไปที่เนื้อหา, Ctrl/⌘+Enter ขึ้นกล่องใหม่แบบเดียวกัน, วางข้อความหลายบรรทัดในหัวข้อที่ว่างจะแยกให้เอง */
 document.addEventListener('keydown', e => {
   const t = e.target;
