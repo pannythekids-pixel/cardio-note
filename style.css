@@ -75,14 +75,14 @@ ul ul,ul ol,ol ul,ol ol{margin:0!important}.txt a,.qv a,.ans a{color:var(--accen
 .pi,.pf img{--ph:110px;max-width:min(100% - 4px,var(--ph)*3.6);max-height:var(--ph);width:auto;height:auto;border-radius:6px;min-width:24px;min-height:24px;cursor:pointer}.pf img{display:block}
 :is(.pi,.pf).s,.pf.s img{--ph:64px}:is(.pi,.pf).l,.pf.l img{--ph:240px}:is(.pi,.pf).f,.pf.f :is(img,button){width:calc(100% - 4px);max-width:100%;max-height:none}
 @media(max-width:600px){.pi,.pf img{--ph:96px}:is(.pi,.pf).s,.pf.s img{--ph:56px}:is(.pi,.pf).l,.pf.l img{--ph:200px}}
-.rs :is(p,li){white-space:pre-wrap}.nl{display:block;height:1.6em}
+.rs :is(p,li){white-space:pre-wrap}.nl{display:block;height:1.9em}
 .qe.part{border:0;padding:0;margin-top:18px}.part .ln{align-items:center;border-bottom:2px solid var(--accent)}.part .in{color:var(--accent);font-weight:700}
 .dv{display:flex;align-items:center;gap:12px;margin:20px 0 8px;font-weight:700;font-size:1.125em;color:var(--accent);user-select:none;-webkit-user-select:none}.dv::before{content:"";order:0;flex:0 0 20px;height:2px;background:currentColor;opacity:.4}.dv::after{content:"";order:1;flex:1;height:2px;background:currentColor;opacity:.4}.dv .hd{order:2;font-size:1rem}
 hr{border:0;border-top:2px solid var(--line);margin:14px 0}
 /* ขนาดอักษรเฉพาะ note */
 .note :is(.own,.txt,.ans),.note textarea.in{font-size:calc(1rem*var(--nz,1))}.note .own :is(textarea.in,.ce){font-size:1em}.qv summary{font-size:1.0625em}.qlist summary{font-size:1em}.own .chip,.own .link,.own figcaption{font-size:.9375rem}
 /* ตอนอ่านกับตอนแก้ไขต้องเหมือนกัน: ขนาด ระยะบรรทัด และจุดตัดบรรทัด (iPhone ไม่ซูมเข้าเองเพราะ noZoom ใน app.js) */
-.note .own .ln textarea.in{font-size:1.0625em}.note :is(.rs,.txt) :is(p,ul,ol){margin:0}.note .qv{padding-left:17px;padding-right:20px}
+.note .own .ln textarea.in{font-size:1.0625em}.note :is(.rs,.txt) :is(p,ul,ol){margin:0}.note :is(.rs,.txt,.ce){line-height:1.9}.note .qv{padding-left:17px;padding-right:20px}
 @media(max-width:899.9px),(max-height:500px) and (hover:none){
  .note .qv{padding-left:14px;padding-right:0}.note .qe:not(.part){border-width:0 0 0 3px;border-radius:0;padding:2px 0 2px 4px;margin-bottom:18px}.note .qe .ce{padding-right:0;border-right:0;padding-left:9px}
 }
