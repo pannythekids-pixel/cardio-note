@@ -445,7 +445,7 @@ function viewHtml(i) {
   const marks = [...MARKS, 'Q'].filter(m => all.some(q => has(q, m)) && !(m === 'Q' && all.every(q => q.lv === PART || has(q, m))));
   if (!marks.includes(S.mark)) S.mark = '';
   const chip = (act, v, t, on) => `<button class="chip" data-act="${act}" data-v="${v}" aria-pressed="${on}">${t}</button>`;
-  const qa = all.length ? `<div class="qh"><div class="chips">${marks.length ? chip('mark', '', 'ทุกกล่อง', !S.mark) + marks.map(m => chip('mark', m, m, S.mark === m)).join('') : ''}</div><div class="chips">${chip('qview', 'full', 'เต็ม', !list)}${chip('qview', 'list', 'List', list)}</div></div>
+  const qa = blank(i) ? '<button class="in start" data-act="start">คลิกเพื่อเริ่มพิมพ์</button>' : all.length ? `<div class="qh"><div class="chips">${marks.length ? chip('mark', '', 'ทุกกล่อง', !S.mark) + marks.map(m => chip('mark', m, m, S.mark === m)).join('') : ''}</div><div class="chips">${chip('qview', 'full', 'เต็ม', !list)}${chip('qview', 'list', 'List', list)}</div></div>
   <div class="own${list ? ' qlist' : ''}" data-sec="qs">` + all.filter(q => !S.mark || (q.lv !== PART && has(q, S.mark))).map(q => q.lv === PART ? `<div class="dv unit" data-v="${esc(q.id)}" data-own><span>${esc(q.q)}</span><i class="hd"></i></div>` : `<details class="qv unit${isAsk(q) ? ' isq' : ''}" data-v="${esc(q.id)}"${opened(q) ? ' open' : ''}><summary data-own><span>${isAsk(q) ? '<i class="qb">Q</i>' : ''}${q.q.trim() ? esc(q.q) : '<span class="muted">ยังไม่มีชื่อหัวข้อ</span>'}${LV[q.lv] && q.lv !== 'me' ? ` <span class="lv ${q.lv}">${LV[q.lv]}</span>` : ''}${q.asked ? ' <span class="muted">ถามแล้ว</span>' : ''}</span><i class="hd"></i></summary>${bodyHtml(i, q, true)}</details>`).join('') + '</div>' : '';
   const txt = t => t && t.trim() ? `<div class="txt">${rich(t, true, i)}</div>` : '';
   return `<div class="head"><button class="link back" data-act="back">กลับ</button><h1>${esc(i.title || 'ยังไม่มีชื่อ')}</h1>${sizeHtml()}<button class="link" data-act="edit">แก้ไข</button></div>
@@ -747,13 +747,21 @@ async function logout() {
 const cur = () => S.items[S.open];
 const blankQ = (q = '', lv = cur().type === 'case' ? 're' : 'me') => ({ id: uid(), lv, q, a: '', asked: false });
 const empty = i => ![i.title, i.src, i.practical, i.content].some(t => t && t.trim()) && !i.photos.length && !i.qs.some(q => q.q.trim() || q.a.trim());
+/* ยังไม่มีเนื้อหา: เปิดแล้วพิมพ์ได้เลย ไม่ต้องกดเพิ่มกล่องก่อน */
+const blank = i => !(i.content || '').trim() && !i.photos.length && boxes(i).every(q => !q.q.trim() && !q.a.trim());
+let spare = -1; // เวลาแก้ไขล่าสุดของ note ตอนที่เติมกล่องว่างให้ ถ้าไม่ได้พิมพ์อะไรต่อก็ไม่ต้องบันทึกซ้ำ
+function ready(i) {
+  spare = -1; if (i.type === 'case' || i.qs.some(q => q.lv !== PART)) return;
+  spare = i.edited || 0; i.qs.push(blankQ('', HEAD));
+}
+function toBox() { const t = document.querySelector('.note .ce'); if (t) t.focus({ preventScroll: true }); }
 function leave() { // รายการที่เปิดใหม่แต่ไม่ได้พิมพ์อะไร ไม่ต้องเก็บ
   const i = cur();
   if (i && S.edit) {
     if (i.inline) tidyPics(i);
     const n = i.qs.length; i.qs = i.qs.filter(q => q.q.trim() || q.a.trim() || i.photos.some(p => p.q === q.id));
     if (empty(i) && !i.rev && !S.busy) { delete S.items[i.id]; delete S.dirty[i.id]; persist(); }
-    else if (n !== i.qs.length) touch(i);
+    else if (n !== i.qs.length && (i.edited || 0) !== spare) touch(i);
   }
   S.edit = false;
 }
@@ -799,9 +807,10 @@ const ACT = {
   theme(b) { ls.set('theme', isDark() ? 'light' : 'dark'); applyTheme(); b.setAttribute('aria-label', themeLabel()); },
   zoom(b) { S.zoom = Math.min(1.6, Math.max(.8, Math.round((S.zoom + .1 * b.dataset.v) * 10) / 10)); ls.set('zoom', S.zoom); look(); toast(`ขนาดอักษร ${Math.round(S.zoom * 100)}%`); },
   tag(b) { S.tag = b.dataset.v; repaint(); },
-  open(b) { leave(); S.home = false; S.open = b.dataset.id; render(); },
+  open(b) { leave(); S.home = false; S.open = b.dataset.id; if (!blank(cur())) return render(); ACT.edit(); if (!byTouch) toBox(); },
+  start() { ACT.edit(); toBox(); },
   back() { leave(); S.open = null; render(); },
-  edit() { fold(cur()); S.edit = true; S.meta = false; render(); },
+  edit() { fold(cur()); ready(cur()); S.edit = true; S.meta = false; render(); },
   done() { const id = S.open; leave(); if (S.items[id]) repaint(); else { S.open = null; render(); } sync(); },
   new() {
     leave(); S.home = false;
@@ -826,7 +835,7 @@ const ACT = {
   mark(b) { S.mark = b.dataset.v; repaint(); },
   fmt(b) { if (!lastT || !lastT.isConnected) return toast('แตะช่องที่กำลังพิมพ์ก่อน'); format(lastT, b.dataset.v); },
   qview(b) { S.qview = b.dataset.v; ls.set('qview', S.qview); S.flip.clear(); repaint(); },
-  delq(b) { const q = cur().qs[+b.dataset.n]; if ((q.q + q.a).trim() && !confirm(`ลบ "${q.q.trim() || 'กล่องนี้'}" และเนื้อหาในกล่อง?`)) return; cur().qs.splice(+b.dataset.n, 1); touch(cur()); repaint(); },
+  delq(b) { const q = cur().qs[+b.dataset.n]; if ((q.q + q.a).trim() && !confirm(`ลบ "${q.q.trim() || 'กล่องนี้'}" และเนื้อหาในกล่อง?`)) return; cur().qs.splice(+b.dataset.n, 1); ready(cur()); touch(cur()); repaint(); },
   pull() {
     const i = cur(), keep = [], got = [];
     i.content.split('\n').forEach(l => { const m = /^\s*(?:-\s*)?\?\s*(.+)/.exec(bare(l)); m ? got.push(m[1].trim()) : keep.push(l); });
@@ -1124,7 +1133,9 @@ document.addEventListener('mousedown', e => { if (e.target.closest('.tb, #pick')
 /* กล่อง: Enter ที่บรรทัดแรกไปที่เนื้อหา, Ctrl/⌘+Enter ขึ้นกล่องใหม่แบบเดียวกัน, วางข้อความหลายบรรทัดในหัวข้อที่ว่างจะแยกให้เอง */
 document.addEventListener('keydown', e => {
   const t = e.target;
-  if (e.isComposing || e.keyCode === 229 || !t.matches(FIELD)) return;
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Enter' && t.matches('input.title')) { e.preventDefault(); return toBox(); }
+  if (!t.matches(FIELD)) return;
   const mod = e.ctrlKey || e.metaKey;
   if (e.key === 'Enter' && mod && t.closest('.qe')) { e.preventDefault(); const n = +t.dataset.q; return ACT.addq({ dataset: { v: isAsk(cur().qs[n]) ? 'q' : HEAD }, at: n + 1 }); }
   const style = mod && !e.altKey && (e.shiftKey ? { x: 'strikeThrough' } : { b: 'bold', i: 'italic', u: 'underline' })[e.key.toLowerCase()];
