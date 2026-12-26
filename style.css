@@ -21,7 +21,7 @@ main{flex:1;min-height:0;display:flex}
 .head.wrap{flex-wrap:wrap}.head.wrap h1{flex:1 0 100%}.head.wrap .link{margin-left:auto}
 h2{font-size:1rem;color:var(--accent);margin:22px 0 6px}
 .link{color:var(--accent);font-weight:600;min-height:44px;padding:0 6px}
-.sync{font-size:0.875rem;color:var(--sub);min-height:44px;padding:0 6px}
+.sync{font-size:0.875rem;color:var(--sub);min-height:44px;padding:0 6px}.sync span{white-space:nowrap}.unsent .sync{color:var(--accent);font-weight:600}.unsent .note .head .sync{white-space:normal;max-width:8.5rem;line-height:1.3;text-align:right}
 .in{width:100%;border:1px solid transparent;background:var(--fill);border-radius:10px;padding:10px 12px;min-height:44px;display:block}
 .in:focus{outline:0;border-color:var(--accent)}
 input.in,textarea.in,select.in{font-size:max(16px,1rem)}

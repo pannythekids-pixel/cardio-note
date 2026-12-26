@@ -54,7 +54,8 @@ const thDate = s => { const d = new Date(s + 'T00:00'); return isNaN(d) ? '' : d
 
 const S = {
   items: ls.get('items', {}),   // id -> item (rev = รุ่นล่าสุดที่ตรงกับ Drive)
-  dirty: ls.get('dirty', {}),   // id -> จำนวนครั้งที่แก้และยังไม่ได้บันทึกขึ้น Drive
+  dirty: ls.get('dirty', {}),   // id -> เลขของการแก้ล่าสุดที่ยังไม่ได้บันทึกขึ้น Drive (ไม่ซ้ำเลขเดิม)
+  tries: ls.get('tries', {}),   // id -> การส่งที่ยังไม่รู้ผล [{ t: รหัสการส่ง, base: รุ่นที่แก้ต่อมา, n: เลขของการแก้ }]
   cfg: ls.get('cfg', null),
   sec: 'all', id: '', home: true, // หมวดที่เลือกใน panel; home = มือถือกำลังแสดง panel
   open: null, edit: false, find: '', tag: '',
@@ -136,67 +137,78 @@ function toast(t) { $('#toast').textContent = t; clearTimeout(toastT); toastT = 
 
 /* ---------- Google Drive ผ่าน Apps Script ---------- */
 const ERR = { bad_key: 'รหัสลับไม่ถูกต้อง', too_long: 'note นี้ยาวเกินไป ลองแบ่งเป็นสองเรื่อง', not_found: 'ไม่พบไฟล์ใน Drive' };
-async function api(fn, args, cfg = S.cfg) {
+async function api(fn, args, cfg = S.cfg, leaving = false) { // leaving: ให้ส่งต่อจนจบแม้หน้าเว็บปิดไปแล้ว (browser จำกัดราว 64 KB)
   let j;
   try {
-    const r = await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ key: cfg.key, fn, args }) });
+    const body = JSON.stringify({ key: cfg.key, fn, args }), r = await fetch(cfg.url, { method: 'POST', body, keepalive: leaving && new Blob([body]).size < 60000 });
     j = await r.json();
   } catch (e) { throw new Error('ติดต่อ Google ไม่ได้ เช็กเน็ตหรือ URL'); }
   if (!j.ok) throw new Error(ERR[j.error] || j.error);
   return j.data;
 }
-let syncT, rowsT;
+let syncT, rowsT, stamp = Date.now(), again = false, wait = 0;
+const mark = id => { S.dirty[id] = stamp = Math.max(stamp + 1, Date.now()); };
 function touch(it) {
   clearTimeout(rowsT); rowsT = setTimeout(() => { if (S.edit && $('#rows') && !drag) $('#rows').innerHTML = rowsHtml(); }, 400); // ชื่อและจำนวนรูปในรายการตามที่กำลังพิมพ์
   it.edited = Date.now();
-  S.dirty[it.id] = (S.dirty[it.id] || 0) + 1;
+  mark(it.id);
   persist(); paintSync();
   clearTimeout(syncT); syncT = setTimeout(sync, 1500);
 }
+/* ส่งหนึ่งรายการ คืน true ถ้าได้ฉบับอื่นมาแทน
+   ปิดแอปกลางทางอาจบันทึกแล้วแต่ไม่ได้รับคำตอบ รอบหน้า Drive จะบอกว่ารุ่นไม่ตรง จึงติดรหัสการส่ง (sent) ไว้ ถ้าเป็นรหัสของเราเองก็แก้ต่อจากรุ่นนั้น ไม่ใช่ note ที่ชนกัน */
+const same = (a, b) => ['title', 'topic', 'src', 'date', 'kind', 'content', 'practical', 'tags', 'qs', 'photos', 'deleted', 'list', 'conf', 'misc', 'pins', 'order'].every(k => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+async function sendItem(id, leaving) {
+  const n = S.dirty[id], base = S.items[id].rev || 0, t = uid();
+  S.tries[id] = [...(S.tries[id] || []).slice(-9), { t, base, n }]; ls.set('tries', S.tries);
+  const r = await api('save', [{ ...S.items[id], sent: t }, base], S.cfg, leaving), now = S.items[id];
+  if (!now) return false;
+  const got = r.conflict ? r.item && ((S.tries[id] || []).find(x => x.t === r.item.sent && r.item.rev === x.base + 1) || (same(r.item, now) && { n: S.dirty[id] })) : { n };
+  if (got) {
+    now.rev = Math.max(now.rev || 0, r.conflict ? r.item.rev : r.rev);
+    if (S.dirty[id] === got.n) delete S.dirty[id];
+  } else if (r.item && r.item.rev <= (now.rev || 0)) return false; // คำตอบที่มาช้า รู้รุ่นนี้อยู่แล้ว
+  delete S.tries[id]; ls.set('tries', S.tries);
+  if (got) { persist(); return false; }
+  // อีกเครื่องแก้ไปก่อน: เก็บไว้ทั้งสองฉบับ ไม่เขียนทับกัน
+  const mine = S.items[id];
+  if (r.item) S.items[id] = r.item; else { mine.rev = 0; persist(); return false; }
+  delete S.dirty[id];
+  if (id === TOPICS_ID) {
+    // หัวข้อที่เพิ่มจากสองเครื่องพร้อมกัน: รวมเป็นรายการเดียว
+    let more = false;
+    for (const [k, sec, base] of [['list', 'topic', TOPICS], ['conf', 'conf', CONF], ['misc', 'misc', MISC]]) {
+      const theirs = lists()[sec], have = new Set(theirs.map(t => t.id)), extra = (mine[k] || []).filter(t => !have.has(t.id) && !base.some(b => b.id === t.id));
+      if (extra.length) { S.items[id][k] = [...theirs, ...extra]; if (k === 'list') S.items[id].v = TOPICS_V; more = true; }
+    }
+    const kept = r.item.pins || [], extra = (mine.pins || []).filter(k => !kept.includes(k));
+    if (extra.length) { S.items[id].pins = [...kept, ...extra]; more = true; }
+    if (more) mark(id);
+  } else if (id === ORDER_ID) {
+    // ลากจากสองเครื่องพร้อมกัน: แต่ละหมวดใช้ลำดับที่ลากทีหลัง
+    const both = { ...r.item.order };
+    let more = false;
+    for (const [k, o] of Object.entries(mine.order || {})) if (!both[k] || both[k].t < o.t) { both[k] = o; more = true; }
+    S.items[id].order = both; if (more) mark(id);
+  } else if (!mine.deleted) {
+    const copy = { ...mine, id: uid(), rev: 0, title: (mine.title || '') + ' (ฉบับจากเครื่องนี้)' };
+    S.items[copy.id] = copy; mark(copy.id);
+    if (S.open === id) S.open = copy.id;
+    toast('note นี้ถูกแก้จากอีกเครื่อง เก็บไว้ให้ทั้งสองฉบับ');
+  }
+  persist();
+  return true;
+}
+const queue = () => Object.keys(S.dirty).sort((a, b) => (b === S.open) - (a === S.open)); // note ที่เปิดอยู่ไปก่อน
 async function sync() {
   if (!S.cfg || S.busy) return;
-  S.busy = true; S.err = ''; paintSync();
+  S.busy = true; S.err = ''; again = false; clearTimeout(syncT); paintSync();
   let changed = false;
   try {
-    for (const id of Object.keys(S.dirty)) {
+    for (const id of queue()) {
       await sendPics(id);
-      const n = S.dirty[id], it = S.items[id];
-      if (!it) { delete S.dirty[id]; continue; }
-      const sent = JSON.parse(JSON.stringify(it));
-      const r = await api('save', [sent, it.rev || 0]);
-      if (r.conflict) {
-        // อีกเครื่องแก้ไปก่อน: เก็บไว้ทั้งสองฉบับ ไม่เขียนทับกัน
-        const mine = S.items[id];
-        if (r.item) S.items[id] = r.item; else { mine.rev = 0; continue; }
-        delete S.dirty[id];
-        if (id === TOPICS_ID) {
-          // หัวข้อที่เพิ่มจากสองเครื่องพร้อมกัน: รวมเป็นรายการเดียว
-          let more = false;
-          for (const [k, sec, base] of [['list', 'topic', TOPICS], ['conf', 'conf', CONF], ['misc', 'misc', MISC]]) {
-            const theirs = lists()[sec], have = new Set(theirs.map(t => t.id)), extra = (mine[k] || []).filter(t => !have.has(t.id) && !base.some(b => b.id === t.id));
-            if (extra.length) { S.items[id][k] = [...theirs, ...extra]; if (k === 'list') S.items[id].v = TOPICS_V; more = true; }
-          }
-          const kept = r.item.pins || [], extra = (mine.pins || []).filter(k => !kept.includes(k));
-          if (extra.length) { S.items[id].pins = [...kept, ...extra]; more = true; }
-          if (more) S.dirty[id] = 1;
-        } else if (id === ORDER_ID) {
-          // ลากจากสองเครื่องพร้อมกัน: แต่ละหมวดใช้ลำดับที่ลากทีหลัง
-          const both = { ...r.item.order };
-          let more = false;
-          for (const [k, o] of Object.entries(mine.order || {})) if (!both[k] || both[k].t < o.t) { both[k] = o; more = true; }
-          S.items[id].order = both; if (more) S.dirty[id] = 1;
-        } else if (!mine.deleted) {
-          const copy = { ...mine, id: uid(), rev: 0, title: (mine.title || '') + ' (ฉบับจากเครื่องนี้)' };
-          S.items[copy.id] = copy; S.dirty[copy.id] = 1;
-          if (S.open === id) S.open = copy.id;
-          toast('note นี้ถูกแก้จากอีกเครื่อง เก็บไว้ให้ทั้งสองฉบับ');
-        }
-        changed = true;
-      } else {
-        S.items[id].rev = r.rev;
-        if (S.dirty[id] === n) delete S.dirty[id];
-      }
-      persist();
+      if (!S.items[id]) { delete S.dirty[id]; persist(); continue; }
+      if (S.dirty[id] && await sendItem(id)) changed = true;
     }
     for (const it of await api('list', [])) {
       const cur = S.items[it.id];
@@ -207,15 +219,30 @@ async function sync() {
   } catch (e) { S.err = e.message; }
   S.busy = false; paintSync();
   if (changed && !S.edit && !S.adding && !S.renaming && !drag && !$('#modal').firstChild) repaint();
-  if (!S.err && Object.keys(S.dirty).length) { clearTimeout(syncT); syncT = setTimeout(sync, 1500); }
+  const left = Object.keys(S.dirty).length;
+  wait = S.err && left ? Math.min(wait * 2 || 5000, 300000) : 0; // ส่งไม่ได้: ลองใหม่เอง ห่างขึ้นเรื่อยๆ
+  if (left) { clearTimeout(syncT); syncT = setTimeout(sync, wait || (again ? 0 : 1500)); }
 }
+/* ออกจากกล่องที่พิมพ์: ส่งเลย ไม่ต้องรอ */
+function syncNow() { if (!S.cfg || !Object.keys(S.dirty).length) return; if (S.busy) again = true; else sync(); }
+/* สลับแอป ล็อกจอ หรือปิดหน้าเว็บ: ส่งทุกอย่างที่ค้างทันทีโดยไม่รอการซิงก์ที่ทำอยู่ */
+const leftWith = {};
+function flush() {
+  if (!S.cfg) return;
+  for (const id of queue()) {
+    const i = S.items[id]; if (!i || leftWith[id] === S.dirty[id]) continue;
+    if (!i.deleted && (i.photos || []).some(p => isNew(p.id))) { syncNow(); continue; } // รูปต้องขึ้นก่อนข้อความ
+    leftWith[id] = S.dirty[id]; sendItem(id, true).then(paintSync, () => { delete leftWith[id]; });
+  }
+}
+document.addEventListener('focusout', e => { if (S.edit && e.target.closest && e.target.closest('.note')) setTimeout(syncNow); });
+document.addEventListener('pointerdown', e => { if (S.edit && !e.target.closest('.ce, input, textarea, select, .tb, #pick')) syncNow(); }, true);
 function syncText() {
   if (!S.cfg) return 'ยังไม่ได้ต่อ Drive';
   if (S.busy) return 'กำลังบันทึก…';
-  if (S.err) return 'ยังไม่ขึ้น Drive';
-  return Object.keys(S.dirty).length ? 'รอบันทึก' : 'บันทึกแล้ว';
+  return !Object.keys(S.dirty).length ? 'บันทึกแล้ว' : S.err ? '<span>เก็บในเครื่องแล้ว</span> <span>รอขึ้น Drive</span>' : 'กำลังบันทึก…';
 }
-function paintSync() { document.querySelectorAll('.sync').forEach(b => { b.textContent = syncText(); }); }
+function paintSync() { document.querySelectorAll('.sync').forEach(b => { b.innerHTML = syncText(); }); document.documentElement.classList.toggle('unsent', !!S.cfg && !S.busy && !!S.err && Object.keys(S.dirty).length > 0); }
 
 /* ---------- รูป ---------- */
 const urls = {};
@@ -799,7 +826,7 @@ function leave() { // รายการที่เปิดใหม่แต�
   if (i && S.edit) {
     if (i.inline) tidyPics(i);
     const n = i.qs.length; i.qs = i.qs.filter(q => q.q.trim() || q.a.trim() || i.photos.some(p => p.q === q.id));
-    if (empty(i) && !i.rev && !S.busy) { delete S.items[i.id]; delete S.dirty[i.id]; persist(); }
+    if (empty(i) && !i.rev && !S.busy && !S.tries[i.id]) { delete S.items[i.id]; delete S.dirty[i.id]; persist(); }
     else if (n !== i.qs.length && (i.edited || 0) !== spare) touch(i);
   }
   S.edit = false;
@@ -1250,7 +1277,8 @@ document.addEventListener('toggle', e => { // จำข้อที่เปิ�
   if (e.target.matches('.qv')) S.flip[e.target.open === (S.qview === 'full') ? 'delete' : 'add'](e.target.dataset.v);
 }, true);
 addEventListener('online', sync);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); else if (typing()) saveName(typing()); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); else { if (typing()) saveName(typing()); flush(); } });
+addEventListener('pagehide', flush);
 
 look(); render(); sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
