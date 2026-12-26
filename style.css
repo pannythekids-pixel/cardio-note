@@ -69,7 +69,7 @@ label.f .in{color:var(--ink);font-size:1rem;margin-top:4px}
 ul ul,ul ol,ol ul,ol ol{margin:0!important}.txt a,.qv a,.ans a{color:var(--accent)}
 .qe{border:1px solid var(--line);border-radius:12px;padding:4px 8px 6px;margin-top:10px}.qe:focus-within{border-color:var(--sub)}.qe .in{background:none;padding:6px 10px;min-height:40px}.qe .body .in:focus,.ln .in:focus{border-color:transparent}
 .qe .hd{margin-left:-6px}.qe .bin{width:34px}.qe select.in{width:auto;margin:2px 0 2px 6px;background:var(--fill);font-size:.9375rem;min-height:36px;padding:4px 10px}
-.ce{display:block;min-height:5.6em;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;tab-size:4;outline:none;cursor:text}.ce.void::before{content:attr(data-ph);color:var(--sub);float:left;height:0;pointer-events:none}.qe:only-child .ce{min-height:45dvh}.jot{min-height:15em;margin-top:4px}div.f{font-size:.9375rem;color:var(--sub);margin-top:14px}.jot{color:var(--ink);font-size:calc(max(16px,1rem)*var(--nz,1))}.serif{font-family:Georgia,serif}
+.ce{display:block;min-height:5.6em;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;tab-size:4;outline:none;cursor:text}.ce.void::before{content:attr(data-ph);color:var(--sub);float:left;height:0;pointer-events:none}.qe:only-child .ce{min-height:45dvh}.jot{min-height:15em;margin-top:4px}div.f{font-size:.9375rem;color:var(--sub);margin-top:14px}.jot{color:var(--ink);font-size:calc(1rem*var(--nz,1))}.serif{font-family:Georgia,serif}
 /* รูปในข้อความ: วางตัวเหมือนตัวอักษรหนึ่งตัว ขนาด s m l f */
 .pi,.pf{display:inline-block;vertical-align:bottom;max-width:100%;margin:2px 4px 2px 0}.pf button{display:block;max-width:100%;color:var(--sub)}.pf small{display:block;color:var(--sub);font-size:.875rem;white-space:normal}
 .pi,.pf img{--ph:110px;max-width:min(100% - 4px,var(--ph)*3.6);max-height:var(--ph);width:auto;height:auto;border-radius:6px;min-width:24px;min-height:24px;cursor:pointer}.pf img{display:block}
@@ -81,7 +81,11 @@ ul ul,ul ol,ol ul,ol ol{margin:0!important}.txt a,.qv a,.ans a{color:var(--accen
 hr{border:0;border-top:2px solid var(--line);margin:14px 0}
 /* ขนาดอักษรเฉพาะ note */
 .note :is(.own,.txt,.ans),.note textarea.in{font-size:calc(1rem*var(--nz,1))}.note .own :is(textarea.in,.ce){font-size:1em}.qv summary{font-size:1.0625em}.qlist summary{font-size:1em}.own .chip,.own .link,.own figcaption{font-size:.9375rem}
-@media(hover:none){.note .own :is(textarea.in,.ce),.note textarea.in{font-size:max(16px,calc(1rem*var(--nz,1)))}}
+/* ตอนอ่านกับตอนแก้ไขต้องเหมือนกัน: ขนาด ระยะบรรทัด และจุดตัดบรรทัด (iPhone ไม่ซูมเข้าเองเพราะ noZoom ใน app.js) */
+.note .own .ln textarea.in{font-size:1.0625em}.note :is(.rs,.txt) :is(p,ul,ol){margin:0}.note .qv{padding-left:17px;padding-right:20px}
+@media(max-width:899.9px),(max-height:500px) and (hover:none){
+ .note .qv{padding-left:14px;padding-right:0}.note .qe:not(.part){border-width:0 0 0 3px;border-radius:0;padding:2px 0 2px 4px;margin-bottom:18px}.note .qe .ce{padding-right:0;border-right:0;padding-left:9px}
+}
 .size{display:flex;gap:6px;margin-left:auto}.size .chip{font-weight:600;min-width:38px;padding:4px 8px;text-align:center}.size .chip+.chip{font-size:1.125rem}.tb .size{padding-left:8px}
 .title{flex:1;min-width:0;border:0;background:none;padding:0;font-size:1.5rem;font-weight:700}.title:focus{outline:0}.title::placeholder{color:var(--sub);opacity:.7}
 .meta{color:var(--sub);font-size:.9375rem;margin-top:-6px}.meta summary{cursor:pointer;list-style:none;min-height:32px}.meta summary::-webkit-details-marker{display:none}.meta summary b{color:var(--accent);font-weight:600}.meta[open]{border-bottom:1px solid var(--line);padding-bottom:6px}.meta .chips{color:var(--ink)}

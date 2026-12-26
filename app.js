@@ -522,8 +522,13 @@ function render() {
     : `<section class="pane list${it ? ' split' : ''}"><div class="inner">${listHtml()}</div></section>` + (it ? `<section class="pane note${S.edit ? '' : ' read'}"><div class="inner">${S.edit ? editHtml(it) : viewHtml(it)}</div></section>` : '');
   $('#app').innerHTML = `${barHtml()}<main class="${it && S.sec !== 'quiz' ? 'has-detail' : ''}${S.home ? ' home' : ''}${S.full && S.edit && it ? ' full' : ''}${S.drawer && it ? ' drawer' : ''}">${panelHtml()}${main}${it ? '<div class="scrim" data-act="drawer"></div>' : ''}</main>`;
   $('.tplist').scrollTop = py; listAt = S.sec + ':' + S.id; if ($('.list') && listAt === was) $('.list').scrollTop = ly; // เปิด note แล้วรายการอยู่ที่เดิม
-  loadPhotos(); document.querySelectorAll('.qe textarea').forEach(grow); fitHead(); placePick();
+  loadPhotos(); document.querySelectorAll('.qe textarea').forEach(grow); fitHead(); placePick(); noZoom();
 }
+/* iPhone ซูมเข้าเองเมื่อแตะช่องที่ตัวอักษรเล็กกว่า 16px ปิดไว้เฉพาะตอนแก้ไข หน้าอื่นและตอนดูรูปยังใช้สองนิ้วซูมได้ */
+const vp = $('meta[name=viewport]'), vpBase = vp.content;
+function noZoom(on = S.edit && !$('.viewer')) { const c = vpBase + (on ? ',maximum-scale=1' : ''); if (vp.content !== c) vp.content = c; }
+document.addEventListener('touchstart', e => noZoom(S.edit && !$('.viewer') || (e.touches.length === 1 && !!e.target.closest('.note.read') && (!vv || vv.scale < 1.05))), { passive: true, capture: true }); // แตะข้อความตอนอ่านก็เริ่มแก้ไขได้
+document.addEventListener('touchend', () => setTimeout(noZoom, 700), { passive: true, capture: true });
 /* ชื่อเรื่องแบบย่อเมื่อเลื่อนลงไปแล้ว วัดไว้ก่อนว่าย่อแล้วเตี้ยลงเท่าไร จะได้ชดเชยไม่ให้ข้อความขยับ */
 let lost = 0;
 function fitHead() {
@@ -620,7 +625,7 @@ async function openPic(id, b) {
   pic = { item: i.id, id, back, copy }; const p = picOf(), cap = p.cap || '';
   $('#modal').innerHTML = `<div class="viewer" role="dialog" aria-label="รูป"><button class="x" data-act="closemodal" aria-label="ปิด" title="ปิด (Esc)">✕</button><div class="zoom"><img src="${u}" alt="${esc(cap || 'รูปประกอบ')}" title="คลิกเพื่อขยาย"></div><div class="vfile"></div>
   <div class="vbar"><input class="in" id="cap" value="${esc(cap)}" placeholder="คำอธิบายรูป ไม่ใส่ก็ได้" aria-label="คำอธิบายรูป"><div class="chips">${p.q ? Object.entries(SIZES).map(([k, v]) => `<button class="chip" data-act="picsize" data-v="${k}" aria-label="ขนาดใน note: ${v}" title="ขนาดใน note" aria-pressed="${(p.size || 'm') === k}">${v}</button>`).join('') : ''}<button class="chip" data-act="retouch">ครอบ / ปิดดำ</button><button class="link" data-act="droppic">${copies(i, id) > 1 ? 'ลบรูปที่คลิก' : 'ลบรูป'}</button></div></div></div>`;
-  $('.zoom img').onclick = zoomPic; if (t) t.blur(); moveTags(); fileInfo();
+  $('.zoom img').onclick = zoomPic; if (t) t.blur(); moveTags(); noZoom(); fileInfo();
 }
 /* ขนาดไฟล์ในหน้ารูปใหญ่ พร้อมปุ่มลดขนาดถ้าลดได้จริง ใช้กับรูปที่อยู่ใน Drive แล้วได้ด้วย */
 async function fileInfo(note = '') {
@@ -734,7 +739,7 @@ async function savepic() {
   } catch (e) { if (ed) { ed.saving = false; $('#up').disabled = false; } toast(e.message); }
 }
 function closeModal() {
-  const was = pic; $('#modal').innerHTML = ''; ed = pic = null; if (!was) return;
+  const was = pic; $('#modal').innerHTML = ''; ed = pic = null; noZoom(); if (!was) return;
   if (was.changed) repaint(); else placePick();
   const c = was.back && S.edit && [...document.querySelectorAll('.ce')].find(x => ((x.closest('.qe') || x).dataset.id || JOT) === was.back.box);
   if (c) { c.focus({ preventScroll: true }); const p = Math.min(was.back.at, c.value.length); c.setSelectionRange(p, p); } // กลับไปพิมพ์ต่อที่เดิม
