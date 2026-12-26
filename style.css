@@ -81,6 +81,7 @@ figcaption{font-size:0.9375rem;color:var(--sub);margin-top:4px;display:flex;gap:
 .big{font-size:1.4375rem;line-height:1.5;font-weight:600;margin:18px 0}
 .ans{background:var(--fill);border-radius:12px;padding:14px}
 #modal:not(:empty){position:fixed;inset:0;background:var(--card);z-index:10;overflow:auto;padding:calc(env(safe-area-inset-top) + 16px) 18px calc(env(safe-area-inset-bottom) + 20px)}
+@supports(padding:max(1px,2px)){#modal:not(:empty){padding-left:max(18px,env(safe-area-inset-left));padding-right:max(18px,env(safe-area-inset-right))}}
 #modal canvas{display:block;max-width:100%;max-height:56dvh;margin:0 auto;touch-action:none;cursor:crosshair}
 /* รูปเปิดซ้อนบน note */
 #modal:has(.viewer){display:grid;place-items:center;padding:12px;background:rgb(10 14 28/.62)}
@@ -127,8 +128,8 @@ figcaption{font-size:0.9375rem;color:var(--sub);margin-top:4px;display:flex;gap:
 .hd{flex:none;width:32px;min-height:24px;touch-action:none;cursor:grab}.hd::before{content:"";display:block;height:100%;min-height:24px;background:var(--sub);--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='5' cy='3' r='1.5'/%3E%3Ccircle cx='5' cy='8' r='1.5'/%3E%3Ccircle cx='5' cy='13' r='1.5'/%3E%3Ccircle cx='11' cy='3' r='1.5'/%3E%3Ccircle cx='11' cy='8' r='1.5'/%3E%3Ccircle cx='11' cy='13' r='1.5'/%3E%3C/svg%3E");-webkit-mask:var(--m) center/16px no-repeat;mask:var(--m) center/16px no-repeat}
 .trow:has(.tp[aria-current=true]) .hd::before{background:currentColor}.tiphint .hd{display:inline-block;margin:0 -6px;vertical-align:middle;cursor:auto}
 .topics h3 button{color:var(--accent);font-weight:600;letter-spacing:0;font-size:.875rem;min-height:44px;margin:-10px -10px;padding:0 12px}
-.tiphint{padding:4px 10px}#tpform{padding:6px 2px}#grip{display:none}
-@media(min-width:900px){
+.tiphint{padding:4px 10px}.burger,.scrim{display:none}#tpform{padding:6px 2px}#grip{display:none}
+@media (min-width:900px) and (hover:hover),(min-width:900px) and (min-height:501px){
  .topics,.home .topics{display:flex;flex:0 0 var(--panel,270px)}.home .pane{display:block}.bar.away{display:flex}.pane{padding-top:16px}.tomenu{display:none}
  #grip{display:block;flex:0 0 9px;cursor:col-resize;touch-action:none;background:linear-gradient(var(--line),var(--line)) center/1px 100% no-repeat var(--card)}#grip:hover,#grip.on{background:var(--accent)}
  .inner{margin:0}.pane{padding-left:26px;padding-right:26px}#modal .inner{margin:0 auto}
@@ -138,4 +139,18 @@ figcaption{font-size:0.9375rem;color:var(--sub);margin-top:4px;display:flex;gap:
  .full :is(.topics,.list,#grip){display:none}.full .note .inner{max-width:1000px;margin:0 auto}
 }
 /* คอมที่มีเมาส์: ดินสอขึ้นเฉพาะแถวที่ชี้อยู่ */
-@media(hover:hover) and (min-width:900px){.pen{opacity:0}.trow:hover .pen,.trow:focus-within .pen{opacity:1}}
+@media (hover:hover) and (min-width:900px){.pen{opacity:0}.trow:hover .pen,.trow:focus-within .pen{opacity:1}}
+/* มือถือแนวนอน: ไม่มี note เปิดอยู่ เห็นเมนูคู่กับรายการ / เปิด note แล้ว note เต็มจอ ปุ่ม ☰ เลื่อนทั้งสองมาทับ เว้นที่ให้ Dynamic Island ทั้งสองข้าง */
+@media (orientation:landscape) and (min-width:560px) and (max-height:500px) and (hover:none){
+ main{position:relative;overflow:hidden;--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px)}
+ .bar.away{display:flex}.bar:has(+.has-detail){display:none}.bar{padding:4px calc(env(safe-area-inset-right) + 14px) 4px calc(env(safe-area-inset-left) + 18px)}
+ .topics{display:flex;flex:0 0 calc(var(--l) + 290px);border-right:1px solid var(--line)}.tplist,.tpfoot{padding-left:calc(var(--l) + 8px)}
+ .home .pane{display:block}.tomenu,.note .back{display:none}
+ .pane{padding:12px calc(var(--r) + 18px) 40px 20px}.pane.note{padding-left:calc(var(--l) + 18px)}.note .inner{max-width:none}.tb{top:-12px}
+ .burger{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:10px;background:var(--fill)}.burger::before{content:"";width:18px;height:2px;border-radius:1px;background:currentColor;box-shadow:0 -6px,0 6px}
+ .has-detail>.topics,.has-detail>.list{display:none}
+ .drawer>.topics,.drawer>.list{position:absolute;top:0;bottom:0;z-index:5}.drawer>.topics{display:flex;left:0;width:calc(var(--l) + 290px)}
+ .drawer>.list{display:block;left:calc(var(--l) + 290px);width:min(320px,100% - var(--l) - 334px);padding-right:18px}
+ .drawer>.scrim{display:block;position:absolute;inset:0;z-index:4;background:rgb(10 14 28/.45)}
+}
+@media(prefers-reduced-motion:no-preference){.slide>.topics,.slide>.list{animation:slide .18s ease-out}@keyframes slide{from{transform:translateX(-60%);opacity:0}}}

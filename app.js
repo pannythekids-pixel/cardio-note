@@ -64,6 +64,7 @@ const S = {
   width: ls.get('width', 270), zoom: ls.get('zoom', 1),
   quiz: { src: '', hide: true, order: [], at: 0, show: false },
   qview: ls.get('qview', 'full'), flip: new Set(), mark: '', // มุมมอง Q&A ตอนอ่าน (full / list) และข้อที่เปิดหรือปิดต่างจากมุมมองนั้น
+  drawer: false, // เมนูที่เลื่อนมาทับ note บนมือถือแนวนอน
   nzoom: ls.get('nzoom', 1), full: false, meta: false, // ขนาดอักษรเฉพาะ note, ซ่อนเมนูระหว่างแก้ไข, กางรายละเอียดของ note
   busy: false, err: ''
 };
@@ -393,6 +394,7 @@ const headName = () => S.sec === 'all' ? 'ทั้งหมด' : S.id === 'non
 const MENU = '<button class="link tomenu" data-act="home">‹ เมนู</button>';
 const isDark = () => document.documentElement.dataset.theme === 'dark';
 const themeLabel = () => isDark() ? 'เปลี่ยนเป็นธีมสว่าง' : 'เปลี่ยนเป็นธีมมืด';
+const DRAWER = '<button class="burger" data-act="drawer" aria-label="เมนูและรายการ note"></button>'; // เห็นเฉพาะมือถือแนวนอน
 const LOGO = '<svg class="logo" viewBox="-37 -46 74 92" aria-hidden="true"><rect x="-37" y="-46" width="74" height="92" rx="10"/><path d="M-22-46V46" stroke="#fff" stroke-width="5"/><path d="M0 42C-14 30-48 8-48-17C-48-33-36-44-22-44C-12-44-4-39 0-31C4-39 12-44 22-44C36-44 48-33 48-17C48 8 14 30 0 42Z" transform="translate(8 2) scale(.46)" fill="#fff"/></svg>'; // สมุดหัวใจจาก icon ของแอป
 const barHtml = () => `<header class="bar${S.home ? '' : ' away'}">${LOGO}<b>Pan Cardio Note</b><button class="sun" data-act="theme" aria-label="${themeLabel()}"></button><button data-act="zoom" data-v="-1" aria-label="ลดขนาดอักษร">A−</button><button class="up" data-act="zoom" data-v="1" aria-label="เพิ่มขนาดอักษร">A+</button></header>`;
 function panelHtml() {
@@ -448,7 +450,7 @@ function viewHtml(i) {
   const qa = blank(i) ? '<button class="in start" data-act="start">คลิกเพื่อเริ่มพิมพ์</button>' : all.length ? `<div class="qh"><div class="chips">${marks.length ? chip('mark', '', 'ทุกกล่อง', !S.mark) + marks.map(m => chip('mark', m, m, S.mark === m)).join('') : ''}</div><div class="chips">${chip('qview', 'full', 'เต็ม', !list)}${chip('qview', 'list', 'List', list)}</div></div>
   <div class="own${list ? ' qlist' : ''}" data-sec="qs">` + all.filter(q => !S.mark || (q.lv !== PART && has(q, S.mark))).map(q => q.lv === PART ? `<div class="dv unit" data-v="${esc(q.id)}" data-own><span>${esc(q.q)}</span><i class="hd"></i></div>` : `<details class="qv unit${isAsk(q) ? ' isq' : ''}" data-v="${esc(q.id)}"${opened(q) ? ' open' : ''}><summary data-own><span>${isAsk(q) ? '<i class="qb">Q</i>' : ''}${q.q.trim() ? esc(q.q) : '<span class="muted">ยังไม่มีชื่อหัวข้อ</span>'}${LV[q.lv] && q.lv !== 'me' ? ` <span class="lv ${q.lv}">${LV[q.lv]}</span>` : ''}${q.asked ? ' <span class="muted">ถามแล้ว</span>' : ''}</span><i class="hd"></i></summary>${bodyHtml(i, q, true)}</details>`).join('') + '</div>' : '';
   const txt = t => t && t.trim() ? `<div class="txt">${rich(t, true, i)}</div>` : '';
-  return `<div class="head"><button class="link back" data-act="back">กลับ</button><h1>${esc(i.title || 'ยังไม่มีชื่อ')}</h1>${sizeHtml()}<button class="link" data-act="edit">แก้ไข</button></div>
+  return `<div class="head">${DRAWER}<button class="link back" data-act="back">กลับ</button><h1>${esc(i.title || 'ยังไม่มีชื่อ')}</h1>${sizeHtml()}<button class="link" data-act="edit">แก้ไข</button></div>
   <p class="muted abt">${esc(about(i))}</p>
   ${isCase ? sec('สิ่งที่จด', txt(bodyText(i, fields(i)[0]))) : qa}${sec('รูป', photosHtml(i))}${isCase ? qa : ''}
   ${i.qs.some(isQ) ? '<button class="btn pri wide" data-act="quizthis">เริ่มถามชุดนี้</button>' : ''}`;
@@ -467,7 +469,7 @@ function editHtml(i) {
   const isCase = i.type === 'case';
   const qa = `${isCase ? '<h2>หัวข้อและคำถาม</h2>' : ''}<div id="qs" class="own" data-sec="qs">${i.qs.map(qeHtml).join('')}</div><div class="two three"><button class="btn" data-act="addq" data-v="h">+ หัวข้อ</button><button class="btn" data-act="addq" data-v="q">+ Q</button><button class="btn" data-act="addq" data-v="s">+ แบ่งส่วน</button></div><p class="muted">Tab ขยับเข้า, Shift+Tab ขยับออก, พิมพ์ - แล้วเว้นวรรคเพื่อทำ bullet, Ctrl/⌘+Enter ขึ้นกล่องใหม่, Ctrl/⌘+V วางรูปตรงที่เคอร์เซอร์อยู่ แล้วเลื่อนรูปด้วย spacebar กับ Enter ได้</p>`;
   const tags = [...new Set([...TAGS, ...live('note').flatMap(x => x.tags || [])])];
-  return `<div class="head"><input class="title" data-k="title" placeholder="${isCase ? 'ชื่อเคส' : 'ชื่อเรื่อง'}" aria-label="ชื่อเรื่อง" value="${esc(i.title)}"><button class="sync" data-act="settings">${syncText()}</button><button class="chip wideonly" data-act="full">${fullText()}</button><button class="link" data-act="done">เสร็จ</button></div>
+  return `<div class="head">${DRAWER}<input class="title" data-k="title" placeholder="${isCase ? 'ชื่อเคส' : 'ชื่อเรื่อง'}" aria-label="ชื่อเรื่อง" value="${esc(i.title)}"><button class="sync" data-act="settings">${syncText()}</button><button class="chip wideonly" data-act="full">${fullText()}</button><button class="link" data-act="done">เสร็จ</button></div>
   <details class="meta"${S.meta ? ' open' : ''}><summary><span id="about">${esc(about(i) || 'ยังไม่ระบุ Topic')}</span> <b>แก้รายละเอียด</b></summary>
   ${isCase ? `<div class="chips">${lists().conf.map(k => `<button class="chip" data-act="kind" data-v="${esc(k.id)}" aria-pressed="${kindId(i) === k.id}">${esc(k.name)}</button>`).join('')}</div>` : ''}
   <label class="f">Topic<select class="in" data-k="topic"><option value="">ไม่ระบุ</option>${topicTree().map(t => `<option value="${esc(t.id)}"${i.topic === t.id ? ' selected' : ''}>${parentOf(t.id) ? '\u2003' : ''}${esc(t.name)}</option>`).join('')}<optgroup label="${SEC.misc.title}">${lists().misc.map(t => `<option value="${esc(t.id)}"${i.topic === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup></select></label>
@@ -517,7 +519,7 @@ function render() {
   const it = S.open && S.items[S.open];
   const main = S.sec === 'quiz' ? `<section class="pane"><div class="inner">${quizHtml()}</div></section>`
     : `<section class="pane list${it ? ' split' : ''}"><div class="inner">${listHtml()}</div></section>` + (it ? `<section class="pane note${S.edit ? '' : ' read'}"><div class="inner">${S.edit ? editHtml(it) : viewHtml(it)}</div></section>` : '');
-  $('#app').innerHTML = `${barHtml()}<main class="${it && S.sec !== 'quiz' ? 'has-detail' : ''}${S.home ? ' home' : ''}${S.full && S.edit && it ? ' full' : ''}">${panelHtml()}${main}</main>`;
+  $('#app').innerHTML = `${barHtml()}<main class="${it && S.sec !== 'quiz' ? 'has-detail' : ''}${S.home ? ' home' : ''}${S.full && S.edit && it ? ' full' : ''}${S.drawer && it ? ' drawer' : ''}">${panelHtml()}${main}${it ? '<div class="scrim" data-act="drawer"></div>' : ''}</main>`;
   $('.tplist').scrollTop = py;
   loadPhotos(); document.querySelectorAll('.qe textarea').forEach(grow); placePick();
 }
@@ -779,6 +781,7 @@ function saveName(f) {
 }
 const typing = () => { const f = document.activeElement; return f && f.matches('.tpname') ? f : null; };
 const ACT = {
+  drawer() { S.drawer = !S.drawer; const m = $('main').classList; m.toggle('drawer', S.drawer); m.toggle('slide', S.drawer); }, // ไม่วาดใหม่ ที่พิมพ์ค้างอยู่จึงไม่หลุด
   home() { leave(); S.home = true; S.open = null; render(); },
   rename(b) {
     const { sec, v: id } = b.dataset;
@@ -787,7 +790,7 @@ const ACT = {
   },
   renamed() { S.renaming = ''; repaint(); },
   go(b) {
-    leave(); S.sec = b.dataset.sec; S.id = b.dataset.v; if (S.sec === 'topic' && matchMedia('(min-width:900px)').matches) unfold(S.id, true); S.home = false; S.open = null; S.find = ''; S.tag = ''; if (S.sec === 'quiz') { S.quiz.src = ''; deal(); } render(); sync(); },
+    leave(); S.sec = b.dataset.sec; S.id = b.dataset.v; if (S.sec === 'topic' && matchMedia('(min-width:560px)').matches) unfold(S.id, true); S.home = false; if (S.sec === 'quiz') S.drawer = false; if (!S.drawer) S.open = null; S.find = ''; S.tag = ''; if (S.sec === 'quiz') { S.quiz.src = ''; deal(); } render(); sync(); },
   pin() { const k = S.sec + ':' + S.id, l = pins(), on = l.includes(k); saveList('pin', on ? l.filter(x => x !== k) : [...l, k]); repaint(); toast(on ? 'เลิกปักหมุดแล้ว' : 'ปักหมุดไว้บนสุดของเมนูแล้ว'); },
   twist(b) { const id = b.dataset.v; unfold(id, !S.unfold.includes(id)); repaint(); const n = [...document.querySelectorAll('.twist[data-v]')].find(x => x.dataset.v === id); if (n) n.focus({ preventScroll: true }); },
   listadd(b) { S.adding = b.dataset.v; repaint(); if (S.adding) { $('#tpin').focus(); $('#tpform').scrollIntoView({ block: 'nearest' }); } },
@@ -807,13 +810,13 @@ const ACT = {
   theme(b) { ls.set('theme', isDark() ? 'light' : 'dark'); applyTheme(); b.setAttribute('aria-label', themeLabel()); },
   zoom(b) { S.zoom = Math.min(1.6, Math.max(.8, Math.round((S.zoom + .1 * b.dataset.v) * 10) / 10)); ls.set('zoom', S.zoom); look(); toast(`ขนาดอักษร ${Math.round(S.zoom * 100)}%`); },
   tag(b) { S.tag = b.dataset.v; repaint(); },
-  open(b) { leave(); S.home = false; S.open = b.dataset.id; if (!blank(cur())) return render(); ACT.edit(); if (!byTouch) toBox(); },
+  open(b) { leave(); S.home = S.drawer = false; S.open = b.dataset.id; if (!blank(cur())) return render(); ACT.edit(); if (!byTouch) toBox(); },
   start() { ACT.edit(); toBox(); },
   back() { leave(); S.open = null; render(); },
   edit() { fold(cur()); ready(cur()); S.edit = true; S.meta = false; render(); },
   done() { const id = S.open; leave(); if (S.items[id]) repaint(); else { S.open = null; render(); } sync(); },
   new() {
-    leave(); S.home = false;
+    leave(); S.home = S.drawer = false;
     const c = S.sec === 'conf', i = { id: uid(), rev: 0, type: c ? 'case' : 'note', title: '', content: '', photos: [], inline: true, qs: c ? [] : [blankQ('', HEAD)], edited: Date.now() };
     if ((S.sec === 'topic' || S.sec === 'misc') && topicName(S.id)) i.topic = S.id;
     Object.assign(i, c ? { kind: S.id === 'none' ? (lists().conf[0] || {}).id || '' : S.id, date: today() } : { practical: '', tags: S.tag ? [S.tag] : [] });
@@ -859,7 +862,7 @@ const ACT = {
     me.id = id; me.changed = true; $('.zoom img').src = urls[id]; fileInfo('ลดแล้ว ไฟล์เดิมจะไปอยู่ในถังขยะของ Drive');
   },
   retouch() { retouch().catch(e => toast(e.message)); }, savepic,
-  quizthis() { S.quiz.src = 'item:' + S.open; S.sec = 'quiz'; S.id = ''; S.open = null; S.home = false; deal(); render(); },
+  quizthis() { S.quiz.src = 'item:' + S.open; S.sec = 'quiz'; S.id = ''; S.open = null; S.home = S.drawer = false; deal(); render(); },
   show() { S.quiz.show = true; repaint(); },
   next() { S.quiz.at++; S.quiz.show = false; render(); },
   asked() { const c = quizCur(); c.q.asked = !c.q.asked; touch(c.i); repaint(); },
