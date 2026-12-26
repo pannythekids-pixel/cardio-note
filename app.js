@@ -129,6 +129,7 @@ async function sync() {
   let changed = false;
   try {
     for (const id of Object.keys(S.dirty)) {
+      await sendPics(id);
       const n = S.dirty[id], it = S.items[id];
       if (!it) { delete S.dirty[id]; continue; }
       const sent = JSON.parse(JSON.stringify(it));
@@ -182,10 +183,50 @@ function paintSync() { document.querySelectorAll('.sync').forEach(b => { b.textC
 
 /* ---------- รูป ---------- */
 const urls = {};
+/* รูปที่เพิ่งเพิ่มใช้ id ชั่วคราวและไฟล์อยู่ในเครื่องนี้ จนกว่า sync จะส่งขึ้น Drive ได้ ปิดแอปหรือเน็ตหลุดกลางทางก็ส่งต่อได้ */
+const isNew = id => id.startsWith('new-'), waiting = {};
+const picKey = id => location.origin + '/cn-photo/' + id;
+const picStore = async () => 'caches' in window ? caches.open('cn-photos') : null;
+async function holdPic(blob) {
+  const id = 'new-' + uid(), c = await picStore();
+  waiting[id] = blob; urls[id] = URL.createObjectURL(blob);
+  if (c) await c.put(picKey(id), new Response(blob)).catch(() => {}); // ที่ในเครื่องเต็ม: ยังส่งได้ถ้าไม่ปิดแอป
+  return id;
+}
+const base64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no(f.error); f.readAsDataURL(blob); });
+const swapPic = (i, from, to) => { i.photos.forEach(p => { if (p.id === from) p.id = to; }); i.qs.forEach(q => { q.a = (q.a || '').split(`{{${from}}}`).join(`{{${to}}}`); }); };
+async function sendPics(id) {
+  let p;
+  while ((p = !(S.items[id] || {}).deleted && ((S.items[id] || {}).photos || []).find(x => isNew(x.id)))) {
+    const tmp = p.id, c = await picStore(), kept = c && await c.match(picKey(tmp)), blob = waiting[tmp] || (kept && await kept.blob());
+    if (!blob) { dropPic(S.items[id], tmp); persist(); toast('รูปหนึ่งรูปยังไม่ได้ขึ้น Drive และไม่อยู่ในเครื่องนี้แล้ว ลองเพิ่มใหม่'); continue; }
+    let real;
+    try { real = (await api('upload', [(S.items[id].title || 'photo') + (p.cap ? ' - ' + p.cap : ''), await base64(blob)])).id; }
+    catch (e) { toast('รูปยังไม่ขึ้น Drive แต่ยังอยู่ในเครื่องนี้: ' + e.message); throw e; }
+    const i = S.items[id], now = i && i.photos.find(x => x.id === tmp);
+    if (c) { if (now) await c.put(picKey(real), new Response(blob)).catch(() => {}); await c.delete(picKey(tmp)); }
+    delete waiting[tmp];
+    if (!now) { api('trashPhoto', [real]).catch(() => {}); continue; } // ลบหรือครอบใหม่ระหว่างที่กำลังส่ง
+    urls[real] = urls[tmp]; swapPic(i, tmp, real);
+    if (pic && pic.id === tmp) pic.id = real;
+    document.querySelectorAll(`[data-photo="${tmp}"]`).forEach(b => { b.dataset.photo = real; });
+    document.querySelectorAll(`[data-pic="${tmp}"]`).forEach(b => { b.dataset.pic = real; });
+    const old = now.old; delete now.old; persist();
+    if (old) trashPic(old);
+  }
+}
+function dropPic(i, id) {
+  i.qs.forEach(q => { const l = parts(i, q), n = l.findIndex(x => Array.isArray(x) && x.includes(id)); if (n < 0) return; l[n] = l[n].filter(x => x !== id); if (!l[n].length) l.splice(n - 1, 3, [l[n - 1], l[n + 1]].filter(Boolean).join('\n')); q.a = join(l); });
+  i.photos = i.photos.filter(p => p.id !== id);
+}
+async function trashPic(id) {
+  const c = await picStore(); if (c) c.delete(picKey(id));
+  delete waiting[id];
+  if (S.cfg && !isNew(id)) api('trashPhoto', [id]).catch(e => toast('เอาออกจาก note แล้ว แต่ลบไฟล์ใน Drive ไม่ได้: ' + e.message));
+}
 async function photoUrl(id) {
   if (urls[id]) return urls[id];
-  const key = location.origin + '/cn-photo/' + id;
-  const cache = 'caches' in window ? await caches.open('cn-photos') : null;
+  const key = picKey(id), cache = await picStore();
   let r = cache && await cache.match(key);
   if (!r) {
     if (!S.cfg) throw new Error('no drive');
@@ -280,7 +321,7 @@ function insertPic(i, q, id, at) {
   q.a = join(l);
   return next;
 }
-const picFig = (i, id, edit) => { const n = i.photos.findIndex(p => p.id === id), p = i.photos[n]; return `<figure><button class="ph" data-act="photo" data-photo="${esc(p.id)}" data-cap="${esc(p.cap)}">กำลังโหลดรูป…</button>${p.cap || edit ? `<figcaption>${esc(p.cap)}${edit ? `<button class="link" data-act="delphoto" data-n="${n}">ลบ</button>` : ''}</figcaption>` : ''}</figure>`; };
+const picFig = (i, id, edit) => { const n = i.photos.findIndex(p => p.id === id), p = i.photos[n]; return `<figure><button class="ph" data-act="photo" data-photo="${esc(p.id)}" data-cap="${esc(p.cap)}">กำลังโหลดรูป…</button>${p.cap || edit ? `<figcaption>${esc(p.cap)}${edit ? `<button class="link" data-act="photo" data-pic="${esc(p.id)}">แก้รูป</button><button class="link" data-act="delphoto" data-n="${n}">ลบ</button>` : ''}</figcaption>` : ''}</figure>`; };
 const picRow = (i, ids, edit) => `<div class="photos row">${ids.map(id => picFig(i, id, edit)).join('')}</div>`;
 const bodyHtml = (i, q) => parts(i, q).map(x => Array.isArray(x) ? picRow(i, x) : rich(x)).join('');
 
@@ -371,7 +412,7 @@ const qeHtml = (q, n) => {
   <div class="body">${l.map((x, k) => Array.isArray(x) ? picRow(cur(), x, true) : `<textarea class="in" rows="1" data-q="${n}" data-k="a" data-seg="${k}" placeholder="${l.length > 1 ? '' : head ? 'เนื้อหา ขึ้นต้นด้วย - เพื่อทำ bullet' : 'คำตอบ คือสิ่งที่จะจด'}" aria-label="${head ? 'เนื้อหา' : 'คำตอบ'}">${esc(x)}</textarea>`).join('')}</div>
   ${head ? '' : `<select class="in" data-q="${n}" data-k="lv" aria-label="ใช้กับใคร">${Object.entries(LV).map(([k, v]) => `<option value="${k}"${q.lv === k ? ' selected' : ''}>${k === 'me' ? v : 'ไว้ถาม ' + v}</option>`).join('')}</select>`}</div>`;
 };
-const toolHtml = () => `<div class="tb" role="toolbar" aria-label="จัดรูปแบบ">${[['bullet', '•', 'bullet'], ['in', '⇥', 'เพิ่มชั้น'], ['out', '⇤', 'ลดชั้น'], ['bold', '<b>B</b>', 'ตัวหนา'], ...MARKS.map(m => [m, m, 'ติดเครื่องหมาย ' + m])].map(([v, t, l]) => `<button class="chip" data-act="fmt" data-v="${v}" aria-label="${l}" title="${l}">${t}</button>`).join('')}<label class="chip" title="หรือวางด้วย Ctrl+V / ⌘V">+ รูป<input id="file" type="file" accept="image/*" hidden></label>${sizeHtml()}</div>`;
+const toolHtml = () => `<div class="tb" role="toolbar" aria-label="จัดรูปแบบ">${[['bullet', '•', 'bullet'], ['in', '⇥', 'เพิ่มชั้น'], ['out', '⇤', 'ลดชั้น'], ['bold', '<b>B</b>', 'ตัวหนา'], ...MARKS.map(m => [m, m, 'ติดเครื่องหมาย ' + m])].map(([v, t, l]) => `<button class="chip" data-act="fmt" data-v="${v}" aria-label="${l}" title="${l}">${t}</button>`).join('')}<label class="chip" title="หรือวางด้วย Ctrl+V / ⌘V">+ รูป<input id="file" type="file" accept="image/*" multiple hidden></label>${sizeHtml()}</div>`;
 const fullText = () => S.full ? '⤡ ย่อ' : '⤢ เต็มจอ';
 function editHtml(i) {
   const isCase = i.type === 'case';
@@ -385,7 +426,7 @@ function editHtml(i) {
   <label class="f">ที่มา<input class="in" data-k="src" placeholder="ผู้บรรยาย, งานประชุม หรือ guideline" value="${esc(i.src)}"></label>
   ${isCase ? `<label class="f">วันที่<input class="in" type="date" data-k="date" value="${esc(i.date)}"></label>`
     : `<label class="f">Tag</label><div class="chips">${tags.map(t => `<button class="chip" data-act="nt" data-v="${esc(t)}" aria-pressed="${i.tags.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="addtag">+ tag ใหม่</button></div><div id="tagnew"></div>`}</details>
-  ${toolHtml()}${isCase ? area('content', 'จดระหว่างฟัง (บรรทัดที่ขึ้นต้นด้วย ? คือคำถาม)', 9, '- ประเด็นสำคัญ&#10;? คำถามที่นึกได้') + '<p class="muted">ไม่ต้องใส่ชื่อ, HN หรือข้อมูลที่ระบุตัวผู้ป่วย</p><button class="btn" data-act="pull">ย้ายบรรทัด ? ไปเป็นคำถาม</button>' : qa}
+  ${toolHtml()}${isCase ? area('content', 'จดระหว่างฟัง (บรรทัดที่ขึ้นต้นด้วย ? คือคำถาม)', 9, '- ประเด็นสำคัญ&#10;? คำถามที่นึกได้') + '<button class="btn" data-act="pull">ย้ายบรรทัด ? ไปเป็นคำถาม</button>' : qa}
   ${photosHtml(i, true) && '<h2>รูป</h2>' + photosHtml(i, true)}
   ${isCase ? qa : ''}
   <p style="margin-top:32px"><button class="link" data-act="del">ลบ${isCase ? 'เคส' : ' note '}นี้</button></p>`;
@@ -442,25 +483,51 @@ function repaint() {
   document.querySelectorAll('.pane').forEach((p, n) => { p.scrollTop = y[n] || 0; });
 }
 
-/* ---------- เพิ่มรูป: ปิดดำ / ครอบ ---------- */
-let ed = null;
-/* at = { box, seg, pos } ตำแหน่งในกล่องที่จะวางรูป หรือ null ถ้าไม่ได้อยู่ในกล่องไหน */
-async function openPhoto(file, at = null) {
-  if (!S.cfg) { toast('ต่อ Google Drive ก่อน แล้วจึงเพิ่มรูปได้'); return settings(); }
-  const img = new Image(), u = URL.createObjectURL(file);
-  try { img.src = u; await img.decode(); } catch (e) { return toast('เปิดไฟล์รูปนี้ไม่ได้ ลองบันทึกเป็น JPG หรือ PNG'); }
-  const k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
-  const c = document.createElement('canvas');
-  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+/* ---------- เพิ่มรูป: ลง note ทันที แล้วค่อยแก้ทีหลังได้ ---------- */
+let ed = null, pic = null; // pic = รูปที่เปิดดูอยู่ { item, id }
+const sheet = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const jpeg = c => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('บันทึกรูปไม่ได้')), 'image/jpeg', .88)); // วาดใหม่ทั้งรูป ข้อมูลที่ฝังในไฟล์เดิมจึงไม่ติดไป
+async function shrink(src) {
+  const img = new Image(); img.src = src; await img.decode();
+  const k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight)), c = sheet(Math.round(img.naturalWidth * k), Math.round(img.naturalHeight * k));
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
-  URL.revokeObjectURL(u);
-  ed = { base: c, undo: [], mode: 'mask', id: S.open, at };
-  $('#modal').innerHTML = `<div class="inner"><div class="head"><button class="link" data-act="closemodal">ยกเลิก</button><h1>เพิ่มรูป</h1></div><canvas id="cv" aria-label="รูปที่กำลังแก้"></canvas>
-  <div class="chips"><button class="chip" data-act="mode" data-v="mask" aria-pressed="true">ปิดดำ</button><button class="chip" data-act="mode" data-v="crop" aria-pressed="false">ครอบ</button><button class="chip" data-act="undo">ย้อนกลับ</button></div>
-  <p class="muted" id="hint">ลากบนรูปเพื่อปิดชื่อ, HN, วันที่ และใบหน้า</p>
-  <label class="f">คำอธิบายรูป<input class="in" id="cap"></label>
-  <label class="ck"><input type="checkbox" id="clean"> ตรวจแล้ว ไม่มีข้อมูลผู้ป่วยในรูป</label>
-  <button class="btn pri wide" id="up" data-act="upload" disabled>บันทึกลง Google Drive</button></div>`;
+  return c;
+}
+let picQ = Promise.resolve();
+/* ทีละรูปตามลำดับ รูปที่สองจึงต่อท้ายรูปแรก; t คือช่องที่เคอร์เซอร์อยู่ */
+function addPics(files, t) {
+  if (!S.cfg) { toast('ต่อ Google Drive ก่อน แล้วจึงเพิ่มรูปได้'); return settings(); }
+  const item = S.open;
+  for (const f of files) picQ = picQ.then(() => addPic(f, item, t)).catch(e => toast(e.message));
+}
+async function addPic(file, item, t) {
+  const u = URL.createObjectURL(file); let c;
+  try { c = await shrink(u); } catch (e) { throw new Error('เปิดไฟล์รูปนี้ไม่ได้ ลองบันทึกเป็น JPG หรือ PNG'); } finally { URL.revokeObjectURL(u); }
+  const id = await holdPic(await jpeg(c)), i = S.items[item];
+  if (!i || i.deleted) return;
+  const at = S.edit && S.open === item && spot(t && !t.isConnected ? lastT : t), n = at ? i.qs.findIndex(q => q.id === at.box) : -1, seg = n < 0 ? 0 : insertPic(i, i.qs[n], id, at);
+  i.photos.push(n < 0 ? { id, cap: '' } : { id, cap: '', q: at.box }); touch(i);
+  if (S.open !== item) return;
+  repaint();
+  const next = n < 0 ? null : document.querySelector(`[data-q="${n}"][data-seg="${seg}"]`); // เคอร์เซอร์อยู่หลังรูป วางรูปถัดไปแล้วจะเรียงข้างกัน
+  if (next) { next.focus({ preventScroll: true }); next.setSelectionRange(0, 0); next.scrollIntoView({ block: 'nearest' }); }
+  else toast('เพิ่มรูปไว้ท้าย note แล้ว');
+}
+const picOf = () => { const i = pic && S.items[pic.item]; return i && i.photos.find(p => p.id === pic.id); };
+async function openPic(id) {
+  const has = i => i && i.photos && i.photos.some(p => p.id === id), i = has(cur()) ? cur() : live().find(has);
+  if (!i) return;
+  const u = await photoUrl(id); pic = { item: i.id, id }; const cap = picOf().cap || '';
+  $('#modal').innerHTML = `<div class="inner"><div class="head"><button class="link" data-act="closemodal">ปิด</button><h1>รูป</h1><button class="btn" data-act="retouch">ครอบ / ปิดดำ</button></div>
+  <label class="f">คำอธิบายรูป<input class="in" id="cap" value="${esc(cap)}" placeholder="ไม่ใส่ก็ได้"></label><img class="full" src="${u}" alt="${esc(cap || 'รูปประกอบ')}"></div>`;
+}
+async function retouch() {
+  const c = await shrink(await photoUrl(pic.id));
+  ed = { base: c, undo: [], mode: 'crop' };
+  $('#modal').innerHTML = `<div class="inner"><div class="head"><button class="link" data-act="closemodal">ยกเลิก</button><h1>แก้รูป</h1></div><canvas id="cv" aria-label="รูปที่กำลังแก้"></canvas>
+  <div class="chips"><button class="chip" data-act="mode" data-v="crop" aria-pressed="true">ครอบ</button><button class="chip" data-act="mode" data-v="mask" aria-pressed="false">ปิดดำ</button><button class="chip" data-act="undo">ย้อนกลับ</button></div>
+  <p class="muted" id="hint">ลากกรอบส่วนที่ต้องการเก็บ</p>
+  <button class="btn pri wide" id="up" data-act="savepic" disabled>บันทึก</button></div>`;
   draw();
   const cv = $('#cv'); let a = null;
   const pt = e => { const r = cv.getBoundingClientRect(); return [Math.max(0, Math.min(cv.width, (e.clientX - r.left) * cv.width / r.width)), Math.max(0, Math.min(cv.height, (e.clientY - r.top) * cv.height / r.height))]; };
@@ -477,30 +544,25 @@ async function openPhoto(file, at = null) {
       const g = n.getContext('2d'); g.drawImage(old, crop ? -bx : 0, crop ? -by : 0);
       if (!crop) { g.fillStyle = '#000'; g.fillRect(bx, by, w, h); }
       ed.undo.push(old); if (ed.undo.length > 8) ed.undo.shift();
-      ed.base = n; recheck();
+      ed.base = n; $('#up').disabled = false;
     }
     draw();
   };
 }
-function recheck() { $('#clean').checked = false; $('#up').disabled = true; }
 function draw(r) {
   const cv = $('#cv'); cv.width = ed.base.width; cv.height = ed.base.height;
   const g = cv.getContext('2d'); g.drawImage(ed.base, 0, 0);
   if (r) { g.lineWidth = Math.max(2, cv.width / 300); g.strokeStyle = '#ff4d74'; if (ed.mode === 'mask') { g.fillStyle = '#000'; g.fillRect(...r); } g.strokeRect(...r); }
 }
-async function upload() {
-  const it = S.items[ed.id], cap = $('#cap').value.trim(), b = $('#up');
-  ed.saving = true; b.disabled = true; b.textContent = 'กำลังอัปโหลด…';
+async function savepic() {
+  ed.saving = true; $('#up').disabled = true;
   try {
-    const data = ed.base.toDataURL('image/jpeg', .88); // วาดใหม่ทั้งรูป ข้อมูลที่ฝังในไฟล์เดิมจึงไม่ติดไป
-    const { id } = await api('upload', [(it.title || 'photo') + (cap ? ' - ' + cap : ''), data.split(',')[1]]);
-    const at = S.edit && ed.at, n = at ? it.qs.findIndex(q => q.id === at.box) : -1, seg = n < 0 ? 0 : insertPic(it, it.qs[n], id, at);
-    it.photos.push(n < 0 ? { id, cap } : { id, cap, q: at.box }); touch(it); closeModal(); repaint();
-    const t = n < 0 ? null : document.querySelector(`[data-q="${n}"][data-seg="${seg}"]`); // เคอร์เซอร์อยู่หลังรูป วางรูปถัดไปแล้วจะเรียงข้างกัน
-    if (t) { t.focus({ preventScroll: true }); t.setSelectionRange(0, 0); t.scrollIntoView({ block: 'nearest' }); } toast('เก็บรูปใน Google Drive แล้ว');
-  } catch (e) { if (ed) ed.saving = false; b.disabled = false; b.textContent = 'ลองอัปโหลดอีกครั้ง'; toast(e.message); }
+    const id = await holdPic(await jpeg(ed.base)), i = S.items[pic.item], p = picOf(), old = pic.id;
+    if (p) { swapPic(i, old, id); if (isNew(old)) trashPic(old); else p.old = old; touch(i); } // ไฟล์เดิมลงถังขยะหลังรูปใหม่ขึ้น Drive แล้ว
+    closeModal();
+  } catch (e) { if (ed) { ed.saving = false; $('#up').disabled = false; } toast(e.message); }
 }
-function closeModal() { $('#modal').innerHTML = ''; ed = null; }
+function closeModal() { const was = pic; $('#modal').innerHTML = ''; ed = pic = null; if (was) repaint(); }
 
 /* ---------- ตั้งค่า ---------- */
 function settings() {
@@ -619,25 +681,20 @@ const ACT = {
   delphoto(b) {
     const i = cur(), p = i.photos[+b.dataset.n];
     if (!confirm('ลบรูปนี้? ไฟล์จะไปอยู่ในถังขยะของ Google Drive')) return;
-    i.qs.forEach(q => { const l = parts(i, q), n = l.findIndex(x => Array.isArray(x) && x.includes(p.id)); if (n < 0) return; l[n] = l[n].filter(x => x !== p.id); if (!l[n].length) l.splice(n - 1, 3, [l[n - 1], l[n + 1]].filter(Boolean).join('\n')); q.a = join(l); });
-    i.photos.splice(+b.dataset.n, 1); touch(i); repaint();
-    if ('caches' in window) caches.open('cn-photos').then(c => c.delete(location.origin + '/cn-photo/' + p.id));
-    if (S.cfg) api('trashPhoto', [p.id]).catch(e => toast('เอาออกจาก note แล้ว แต่ลบไฟล์ใน Drive ไม่ได้: ' + e.message));
+    dropPic(i, p.id); touch(i); repaint(); trashPic(p.id); if (p.old) trashPic(p.old);
   },
-  async photo(b) {
-    try { const u = await photoUrl(b.dataset.photo); $('#modal').innerHTML = `<div class="inner"><div class="head"><button class="link" data-act="closemodal">ปิด</button><h1>${esc(b.dataset.cap || 'รูป')}</h1></div><img class="full" src="${u}" alt="${esc(b.dataset.cap || 'รูปประกอบ')}"></div>`; }
-    catch (e) { toast(e.message === 'no drive' ? 'ต่อ Google Drive ก่อนเปิดรูป' : e.message); }
-  },
+  photo(b) { openPic(b.dataset.photo || b.dataset.pic).catch(e => toast(e.message === 'no drive' ? 'ต่อ Google Drive ก่อนเปิดรูป' : e.message)); },
+  retouch() { retouch().catch(e => toast(e.message)); }, savepic,
   quizthis() { S.quiz.src = 'item:' + S.open; S.sec = 'quiz'; S.id = ''; S.open = null; S.home = false; deal(); render(); },
   show() { S.quiz.show = true; repaint(); },
   next() { S.quiz.at++; S.quiz.show = false; render(); },
   asked() { const c = quizCur(); c.q.asked = !c.q.asked; touch(c.i); repaint(); },
   reshuffle() { deal(); render(); },
   clearasked() { live().forEach(i => { if (!fromSrc(i)) return; const h = i.qs.filter(q => q.asked && (!S.id || q.lv === S.id)); if (h.length) { h.forEach(q => { q.asked = false; }); touch(i); } }); deal(); render(); },
-  settings, closemodal: closeModal, connect, logout, upload,
+  settings, closemodal: closeModal, connect, logout,
   syncnow() { closeModal(); sync().then(() => toast(S.err || 'ซิงก์แล้ว')); },
-  mode(b) { ed.mode = b.dataset.v; document.querySelectorAll('[data-act=mode]').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#hint').textContent = ed.mode === 'mask' ? 'ลากบนรูปเพื่อปิดชื่อ, HN, วันที่ และใบหน้า' : 'ลากกรอบส่วนที่ต้องการเก็บ'; },
-  undo() { if (ed.undo.length && !ed.saving) { ed.base = ed.undo.pop(); recheck(); draw(); } }
+  mode(b) { ed.mode = b.dataset.v; document.querySelectorAll('[data-act=mode]').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#hint').textContent = ed.mode === 'mask' ? 'ลากบนรูปเพื่อปิดดำ' : 'ลากกรอบส่วนที่ต้องการเก็บ'; },
+  undo() { if (ed.undo.length && !ed.saving) { ed.base = ed.undo.pop(); $('#up').disabled = !ed.undo.length; draw(); } }
 };
 /* ---------- panel หัวข้อ: กดค้างสลับลำดับ, ลากปรับความกว้าง ---------- */
 function look() { const h = document.documentElement.style; h.fontSize = 16 * S.zoom + 'px'; h.setProperty('--panel', S.width + 'px'); h.setProperty('--nz', S.nzoom); }
@@ -701,7 +758,7 @@ document.addEventListener('click', e => { if (skipClick) return;
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'find') { S.find = t.value; $('#rows').innerHTML = rowsHtml(); return; }
-  if (t.id === 'clean') { $('#up').disabled = !t.checked; return; }
+  if (t.id === 'cap') { const p = picOf(); if (p) { p.cap = t.value.trim(); touch(S.items[pic.item]); } return; }
   if (!S.edit || !t.dataset.k) return;
   const i = cur();
   if (t.dataset.seg !== undefined) { const q = i.qs[+t.dataset.q], l = parts(i, q); l[+t.dataset.seg] = t.value; q.a = join(l); }
@@ -712,7 +769,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'file' && t.files[0]) { openPhoto(t.files[0], spot(lastT)); t.value = ''; }
+  if (t.id === 'file' && t.files[0]) { addPics([...t.files], lastT); t.value = ''; }
   if (t.matches('.tpname')) return saveName(t);
   if (t.id === 'qsrc') { S.quiz.src = t.value; deal(); render(); }
   if (t.id === 'qhide') { S.quiz.hide = t.checked; deal(); render(); }
@@ -728,13 +785,12 @@ document.addEventListener('keydown', e => {
 });
 /* วางรูปจากคลิปบอร์ดได้ทุกที่ในหน้า note หรือเคสที่เปิดอยู่ ถ้ามีข้อความมาด้วย (เช่นจาก Word) ช่องพิมพ์จะได้ข้อความตามปกติ */
 document.addEventListener('paste', e => {
-  const d = e.clipboardData, f = d && [...d.files].find(x => x.type.startsWith('image/'));
-  if (!f || (e.target.matches && e.target.matches('input, textarea') && d.getData('text/plain').trim())) return;
+  const d = e.clipboardData, f = d ? [...d.files].filter(x => x.type.startsWith('image/')) : [];
+  if (!f.length || (e.target.matches && e.target.matches('input, textarea') && d.getData('text/plain').trim())) return;
   e.preventDefault();
-  if (ed) return toast('บันทึกหรือยกเลิกรูปนี้ก่อน แล้วค่อยวางรูปถัดไป');
   if ($('#modal').firstChild) return;
   if (!S.open) return toast('เปิด note ที่จะใส่รูปก่อน แล้วค่อยวาง');
-  openPhoto(f, spot(e.target));
+  addPics(f, e.target);
 });
 /* ---------- พิมพ์ในกล่อง: bullet, ชั้น, เครื่องหมาย ---------- */
 let lastT = null; // ช่องที่พิมพ์ล่าสุด ปุ่มบนแถบเครื่องมือทำงานกับช่องนี้
