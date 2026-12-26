@@ -712,12 +712,39 @@ const ACT = {
 function look() { const h = document.documentElement.style; h.fontSize = 16 * S.zoom + 'px'; h.setProperty('--panel', S.width + 'px'); h.setProperty('--nz', S.nzoom); }
 function setWidth(w) { S.width = Math.round(Math.min(480, Math.max(180, w))); look(); }
 let drag = null, hold = null, skipClick = false;
-function startDrag() { if (!hold) return; clearTimeout(hold.t); drag = hold; hold = null; drag.el.classList.add('drag'); if (navigator.vibrate) navigator.vibrate(15); }
+/* ยกแถวให้ลอยตามมือ แล้วให้ช่องเส้นประ (.slot) เลื่อนไปอยู่ตรงที่จะวาง แถวจริงย้ายในหน้าเว็บครั้งเดียวตอนปล่อย */
+function startDrag() {
+  if (!hold) return;
+  clearTimeout(hold.t); drag = hold; hold = null;
+  const { el } = drag, r = el.getBoundingClientRect(), h = Math.min(r.height, innerHeight * .4), slot = document.createElement('div'); // กล่องยาวย่อเหลือส่วนบน
+  slot.className = 'slot'; slot.style.height = h + 'px'; slot.style.margin = getComputedStyle(el).margin;
+  Object.assign(drag, { slot, left: r.left, dy: drag.y - r.top, px: drag.x, py: drag.y });
+  el.style.cssText += `;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${h}px`;
+  el.before(slot); el.classList.add('drag'); document.documentElement.classList.add('dragging');
+  if (navigator.vibrate) navigator.vibrate(15);
+  requestAnimationFrame(dragStep);
+}
+function moveDrag() {
+  const { el, slot, px, py } = drag;
+  el.style.left = drag.left + Math.max(-16, Math.min(16, px - drag.x)) + 'px'; el.style.top = py - drag.dy + 'px';
+  const next = [...slot.parentNode.children].filter(c => c !== el && c !== slot).find(c => { const r = c.getBoundingClientRect(); return py < r.top + r.height / 2; }) || null;
+  let after = slot.nextElementSibling; if (after === el) after = el.nextElementSibling;
+  if (next !== after) slot.parentNode.insertBefore(slot, next);
+}
+/* ค้างไว้ใกล้ขอบบนหรือล่าง รายการเลื่อนต่อเอง */
+function dragStep() {
+  if (!drag) return;
+  const area = drag.slot.closest('.tplist, .pane'), box = area.getBoundingClientRect(), was = area.scrollTop;
+  if (drag.py < box.top + 40) area.scrollTop -= 7; else if (drag.py > Math.min(box.bottom, innerHeight) - 40) area.scrollTop += 7;
+  if (area.scrollTop !== was) moveDrag();
+  requestAnimationFrame(dragStep);
+}
 function endDrag(save) {
   if (hold) { clearTimeout(hold.t); hold = null; }
   if (!drag) return;
-  const box = drag.el.parentNode, was = drag.was;
+  const { el, slot, was } = drag, box = slot.parentNode;
   drag = null; skipClick = true; setTimeout(() => { skipClick = false; }, 50);
+  slot.replaceWith(el); el.classList.remove('drag'); document.documentElement.classList.remove('dragging');
   if (save) { const ids = [...box.children].map(b => b.dataset.v); if (ids.some((v, n) => v !== was[n])) reorder(box.dataset.sec, ids); }
   repaint();
 }
@@ -736,10 +763,7 @@ document.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') startDrag(); else { clearTimeout(hold.t); hold = null; } // นิ้วเลื่อนก่อนครบเวลา = เลื่อนจอ
   }
   if (!drag || e.pointerId !== drag.id) return;
-  const own = drag.el.parentNode, area = own.closest('.tplist, .pane'), box = area.getBoundingClientRect();
-  if (e.clientY < box.top + 30) area.scrollTop -= 10; else if (e.clientY > box.bottom - 30) area.scrollTop += 10;
-  const next = [...own.children].filter(c => c !== drag.el).find(c => { const r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
-  if ((next || null) !== drag.el.nextElementSibling) own.insertBefore(drag.el, next || null);
+  drag.px = e.clientX; drag.py = e.clientY; moveDrag();
 });
 document.addEventListener('pointerup', () => { const g = $('#grip.on'); if (g) { g.classList.remove('on'); ls.set('width', S.width); } endDrag(true); });
 document.addEventListener('pointercancel', () => { const g = $('#grip.on'); if (g) g.classList.remove('on'); endDrag(false); });
