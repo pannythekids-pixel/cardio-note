@@ -1,7 +1,7 @@
 :root{--bg:#eef1f6;--card:#fff;--ink:#17233b;--sub:#55627a;--line:#dbe1eb;--fill:#eef1f6;--accent:#c22348;--on:#17233b;--onink:#fff;
 --st:#d6efe9;--sti:#0b5b4c;--re:#dbe7fb;--rei:#1c4690;--fe:#ecdff5;--fei:#642a86}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0b1220;--card:#111a2b;--ink:#e8edf6;--sub:#a3afc4;--line:#26334a;--fill:#1c2840;--accent:#f0698a;--on:#e8edf6;--onink:#111a2b;
---st:#12443b;--sti:#a9ecdc;--re:#1d3762;--rei:#bcd4ff;--fe:#432457;--fei:#e6c8f7}.btn.pri{color:#1c0810}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0b1220;--card:#111a2b;--ink:#e8edf6;--sub:#a3afc4;--line:#26334a;--fill:#1c2840;--accent:#f0698a;--on:#e8edf6;--onink:#111a2b;
+--st:#12443b;--sti:#a9ecdc;--re:#1d3762;--rei:#bcd4ff;--fe:#432457;--fei:#e6c8f7}[data-theme=dark] .btn.pri{color:#1c0810}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font:1rem/1.6 -apple-system,BlinkMacSystemFont,"Sukhumvit Set","Noto Sans Thai","IBM Plex Sans Thai",Loma,"Segoe UI",sans-serif;overflow-wrap:anywhere}
@@ -60,6 +60,7 @@ figcaption{font-size:0.9375rem;color:var(--sub);margin-top:4px;display:flex;gap:
 .topics{display:none;flex:1;min-width:0;flex-direction:column;background:var(--card);padding-top:env(safe-area-inset-top)}
 .home .topics{display:flex}.home .pane{display:none}
 .topics h3{font-size:.8125rem;letter-spacing:.05em;color:var(--sub);background:var(--fill);border-radius:6px;padding:5px 10px;margin:14px 0 4px}
+.themes{display:flex;gap:4px;align-items:center;font-size:.875rem}.themes button{flex:1;min-height:40px;padding:0 6px;border-radius:8px;text-align:center;color:var(--sub)}.themes button[aria-pressed=true]{background:var(--fill);color:var(--ink);font-weight:600}
 .tpfoot{border-top:1px solid var(--line);padding:2px 12px calc(env(safe-area-inset-bottom) + 2px)}
 .tomenu{margin:-8px 0 4px;padding:0}.head.wrap .sub{margin-left:0}.sub{font-weight:400;font-size:.9375rem;padding-left:0}
 .tphead{display:flex;align-items:center;gap:4px;padding:10px 10px 8px 18px;border-bottom:1px solid var(--line)}.tphead b{flex:1}

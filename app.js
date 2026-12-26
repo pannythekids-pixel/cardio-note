@@ -216,6 +216,7 @@ function rowsHtml() {
 }
 const headName = () => S.sec === 'all' ? 'ทั้งหมด' : S.id === 'none' ? 'ไม่ระบุ' + SEC[S.sec].word : nameIn(S.sec, S.id);
 const MENU = '<button class="link tomenu" data-act="home">‹ เมนู</button>';
+const themeHtml = () => `<div class="themes" role="group" aria-label="ธีม">${[['light', 'สว่าง'], ['dark', 'มืด'], ['auto', 'ตามเครื่อง']].map(([k, v]) => `<button data-act="theme" data-v="${k}" aria-pressed="${ls.get('theme', 'auto') === k}">${v}</button>`).join('')}</div>`;
 function panelHtml() {
   const items = live(), qs = allQs(), L = lists();
   const row = (sec, id, name, n, own) => `<button class="tp" data-act="go" data-sec="${sec}" data-v="${esc(id)}"${own ? ' data-own' : ''} aria-current="${S.sec === sec && S.id === id}"><span>${esc(name)}</span><small>${n || ''}</small></button>`;
@@ -234,7 +235,7 @@ function panelHtml() {
   return `<aside class="topics" aria-label="เมนู"><div class="tphead"><b>Cardio Note</b><button data-act="zoom" data-v="-1" aria-label="ลดขนาดอักษร">−</button><span aria-live="polite">${Math.round(S.zoom * 100)}%</span><button data-act="zoom" data-v="1" aria-label="เพิ่มขนาดอักษร">+</button></div>
   <div class="tplist">${row('all', '', 'ทั้งหมด', items.length)}${section('topic')}${section('conf')}
   <h3>คำถาม</h3>${row('quiz', '', 'ทุกระดับ', qs.length)}${Object.entries(LV).map(([k, v]) => row('quiz', k, v, qs.filter(x => x.q.lv === k).length)).join('')}
-  <p class="muted tiphint">กดค้างที่หัวข้อแล้วลากเพื่อสลับลำดับ</p></div><div class="tpfoot"><button class="sync" data-act="settings">${syncText()}</button></div></aside>
+  <p class="muted tiphint">กดค้างที่หัวข้อแล้วลากเพื่อสลับลำดับ</p></div><div class="tpfoot">${themeHtml()}<button class="sync" data-act="settings">${syncText()}</button></div></aside>
   <div id="grip" role="separator" aria-orientation="vertical" aria-label="ปรับความกว้าง panel" tabindex="0"></div>`;
 }
 function listHtml() {
@@ -436,6 +437,7 @@ const ACT = {
     if (p) S.id = p; else { S.sec = 'all'; S.id = ''; }
     closeModal(); render();
   },
+  theme(b) { ls.set('theme', b.dataset.v); applyTheme(); document.querySelectorAll('.themes button').forEach(x => x.setAttribute('aria-pressed', x === b)); },
   zoom(b) { S.zoom = Math.min(1.6, Math.max(.8, Math.round((S.zoom + .1 * b.dataset.v) * 10) / 10)); ls.set('zoom', S.zoom); look(); $('.tphead span').textContent = Math.round(S.zoom * 100) + '%'; },
   tag(b) { S.tag = b.dataset.v; repaint(); },
   open(b) { leave(); S.home = false; S.open = b.dataset.id; render(); },
