@@ -5,9 +5,39 @@ const TAGS = ['ECG', 'Echo', 'Cath', 'ยา'];
 const CONF = [{ id: 'grand', name: 'Grand round' }, { id: 'case', name: 'Interesting case' }];
 const SEC = { topic: { title: 'Topic', add: '+ เพิ่มหัวข้อ', ph: 'ชื่อหัวข้อใหม่', word: 'หัวข้อ' }, conf: { title: 'Conference', add: '+ เพิ่มประเภท', ph: 'ชื่อประเภทใหม่', word: 'ประเภท' } };
 const TOPICS_ID = 'topicslist'; // รายการหัวข้อเก็บเป็น item หนึ่งใน Drive ทุกเครื่องจึงเห็นลำดับเดียวกัน
-const TOPICS = [['cad', 'CAD (Coronary artery disease)'], ['hf', 'Heart failure (HF)'], ['cs', 'Cardiogenic shock (CS)'], ['vhd', 'Valvular heart disease (VHD)'],
-  ['myocarditis', 'Myocarditis'], ['tamponade', 'Cardiac tamponade'], ['ie', 'Infective endocarditis (IE)'], ['pe', 'Pulmonary embolism (PE)'],
-  ['ph', 'Pulmonary hypertension (PH)'], ['arrhythmia', 'Arrhythmia'], ['preop', 'Preoperative consultation'], ['pregnancy', 'Pregnancy']].map(([id, name]) => ({ id, name }));
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+/* รายการหัวข้อเก็บเรียงกันชั้นเดียว หัวข้อย่อยมี p = id ของหัวข้อหลัก */
+const TOPICS = [
+  ['cad', 'CAD (Coronary artery disease)', ['Stable CAD', 'NSTEMI', 'STEMI', 'Anti-platelet', 'Coronary spasm', 'Anomalous coronary origin', 'CAG & PCI']],
+  ['hf', 'Heart failure (HF)', ['Heart failure', 'LVAD', 'Heart transplant']],
+  ['cs', 'Cardiogenic shock (CS)', ['Cardiogenic shock', 'Inotrope & Vasopressor', 'Hemodynamic', 'PV loops', 'Mechanical support', 'IABP', 'ECMO', 'CPR', 'Therapeutic hypothermia']],
+  ['vhd', 'Valvular heart disease (VHD)', ['Aortic stenosis', 'Aortic regurgitation', 'Mitral regurgitation', 'Mitral stenosis', 'Tricuspid valve', 'Pulmonic valve', 'Prosthetic valve', 'Rheumatic fever']],
+  ['myocarditis', 'Myocarditis'],
+  ['tamponade', 'Cardiac tamponade', ['Tamponade', 'Pericarditis', 'Constrictive pericarditis']],
+  ['ie', 'Infective endocarditis (IE)'], ['pe', 'Pulmonary embolism (PE)'], ['ph', 'Pulmonary hypertension (PH)'],
+  ['arrhythmia', 'Arrhythmia', ['Bradycardia', 'Tachycardia', 'SVT', 'WPW & Bypass tract', 'Atrial fibrillation', 'NOAC', 'PVC', 'Ventricular tachycardia', 'Sudden cardiac death', 'Brugada syndrome', 'Long QT syndrome', 'Short QT syndrome', 'CPVT', 'Early repolarization', 'Syncope & Tilt table test', 'Antiarrhythmic drug', 'Basic EP']],
+  ['preop', 'Preoperative consultation', ['Pre-op evaluation', 'Cardiac surgery']], ['pregnancy', 'Pregnancy'],
+  ['cardiomyopathy', 'Cardiomyopathy', ['Cardiomyopathy', 'HCM', 'RCM', 'Cardiac amyloid', 'ARVD', 'EMF']],
+  ['congenital', 'Congenital heart disease', ['General congenital heart disease', 'ASD', 'VSD & AVSD', 'PDA', 'TOF', 'Ebstein anomaly', 'TGA']],
+  ['device', 'Cardiac device', ['Temporary pacing', 'Device indication', 'Pacing mode & ICD', 'Device programming']],
+  ['vascular', 'Aortic & Vascular disease', ['Aortic disease', 'PAD', 'Coarctation of aorta', 'Cardioembolism']],
+  ['prevention', 'Prevention & Metabolic', ['Primary prevention', 'DM', 'Dyslipidemia', 'Hypertension', 'Hypertensive emergency', 'Cardiac rehabilitation']],
+  ['imaging', 'Imaging & Investigation', ['EKG', 'CXR', 'Basic echocardiogram', 'TEE', 'M-mode & Doppler', 'EST & CPET', 'Stress imaging', 'Holter monitoring', 'Key investigation']],
+  ['general', 'General cardiology', ['Approach to cardiology', 'Physical exam', 'Cardiac mass', 'Athlete heart', 'Statistics']]
+].flatMap(([id, name, subs = []]) => [{ id, name }, ...subs.map(n => ({ id: id + '-' + slug(n), name: n, p: id }))]);
+const TOPICS_V = 2; // 2 = มีหัวข้อย่อย
+const FIRST = new Set(['cad', 'hf', 'cs', 'vhd', 'myocarditis', 'tamponade', 'ie', 'pe', 'ph', 'arrhythmia', 'preop', 'pregnancy']); // 12 หัวข้อของรุ่น 1
+/* รายการรุ่น 1 ที่เคยบันทึกไว้: คงลำดับ ชื่อ และหัวข้อที่ลบไปแล้ว แล้วเติมหัวข้อใหม่กับหัวข้อย่อย */
+function upgrade(old) {
+  const out = [...old], at = {};
+  for (const t of TOPICS) {
+    if (t.p) { if (at[t.p]) out.push({ ...t, p: at[t.p] }); continue; }
+    const same = old.find(o => o.id === t.id) || old.find(o => o.name.trim().toLowerCase() === t.name.toLowerCase());
+    if (same) at[t.id] = same.id;
+    else if (!FIRST.has(t.id)) { out.push(t); at[t.id] = t.id; }
+  }
+  return out;
+}
 const ls = {
   get(k, d) { try { const v = localStorage.getItem('cn_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('cn_' + k, JSON.stringify(v)); return true; } catch (e) { toast('พื้นที่ในเครื่องเต็ม ข้อความล่าสุดอาจยังไม่ถูกเก็บ'); return false; } }
@@ -23,20 +53,39 @@ const S = {
   cfg: ls.get('cfg', null),
   sec: 'all', id: '', home: true, // หมวดที่เลือกใน panel; home = มือถือกำลังแสดง panel
   open: null, edit: false, find: '', tag: '',
-  adding: '', width: ls.get('width', 270), zoom: ls.get('zoom', 1),
+  adding: '', // ช่องเพิ่มที่เปิดอยู่: 'topic', 'conf' หรือ 'sub:' + id หัวข้อหลัก
+  unfold: ls.get('unfold', []), // หัวข้อหลักที่กางหัวข้อย่อยอยู่ในเครื่องนี้
+  width: ls.get('width', 270), zoom: ls.get('zoom', 1),
   quiz: { src: '', hide: true, order: [], at: 0, show: false },
   busy: false, err: ''
 };
 const live = type => Object.values(S.items).filter(i => !i.deleted && (type ? i.type === type : i.type !== 'topics'));
-const lists = () => { const t = S.items[TOPICS_ID] || {}; return { topic: t.list || TOPICS, conf: t.conf || CONF }; };
+let upFrom, upTo;
+function topicList(t) {
+  if (!t.list) return TOPICS;
+  if (t.v >= TOPICS_V) return t.list;
+  if (upFrom !== t.list) { upFrom = t.list; upTo = upgrade(t.list); }
+  return upTo;
+}
+const lists = () => { const t = S.items[TOPICS_ID] || {}; return { topic: topicList(t), conf: t.conf || CONF }; };
 const nameIn = (sec, id) => (lists()[sec].find(t => t.id === id) || {}).name || '';
-const topicName = id => nameIn('topic', id);
+/* id ของหัวข้อหลัก หรือ '' ถ้าเป็นหัวข้อหลักเองหรือหัวข้อหลักถูกลบไปแล้ว */
+const parentOf = (id, l = lists().topic) => { const t = l.find(x => x.id === id); return t && t.p && l.some(x => x.id === t.p) ? t.p : ''; };
+const siblings = (l, p) => l.filter(t => parentOf(t.id, l) === p);
+const topicTree = () => { const l = lists().topic; return siblings(l, '').flatMap(t => [t, ...siblings(l, t.id)]); };
+const topicName = id => [nameIn('topic', parentOf(id)), nameIn('topic', id)].filter(Boolean).join(' › ');
+/* เรียงพี่น้องกลุ่มเดียวกันใหม่ตาม ids โดยหัวข้ออื่นอยู่ที่เดิม */
+function reorder(sec, ids) {
+  const l = lists()[sec], group = new Set(ids), byId = new Map(l.map(t => [t.id, t])); let n = 0;
+  saveList(sec, l.map(t => group.has(t.id) ? byId.get(ids[n++]) : t));
+}
 const kindId = i => ({ 'Grand round': 'grand', 'Interesting case': 'case' }[i.kind] || i.kind); // เคสรุ่นแรกเก็บเป็นชื่อ
 /* รายการนี้อยู่ในหมวดนั้นไหม */
-const within = (i, sec, id) => sec === 'topic' ? (id === 'none' ? i.type === 'note' && !topicName(i.topic) : i.topic === id)
+const within = (i, sec, id) => sec === 'topic' ? (id === 'none' ? i.type === 'note' && !topicName(i.topic) : i.topic === id || parentOf(i.topic) === id)
   : sec === 'conf' ? i.type === 'case' && (id === 'none' ? !nameIn('conf', kindId(i)) : kindId(i) === id) : true;
 function saveList(sec, list) {
-  const it = S.items[TOPICS_ID] || (S.items[TOPICS_ID] = { id: TOPICS_ID, rev: 0, type: 'topics', list: TOPICS });
+  const it = S.items[TOPICS_ID] || (S.items[TOPICS_ID] = { id: TOPICS_ID, rev: 0, type: 'topics' });
+  it.list = lists().topic; it.v = TOPICS_V;
   it[sec === 'topic' ? 'list' : 'conf'] = list; touch(it);
 }
 const persist = () => { ls.set('items', S.items); ls.set('dirty', S.dirty); };
@@ -80,9 +129,9 @@ async function sync() {
         if (id === TOPICS_ID) {
           // หัวข้อที่เพิ่มจากสองเครื่องพร้อมกัน: รวมเป็นรายการเดียว
           let more = false;
-          for (const [k, base] of [['list', TOPICS], ['conf', CONF]]) {
-            const theirs = r.item[k] || base, have = new Set(theirs.map(t => t.id)), extra = (mine[k] || []).filter(t => !have.has(t.id) && !base.some(b => b.id === t.id));
-            if (extra.length) { S.items[id][k] = [...theirs, ...extra]; more = true; }
+          for (const [k, sec, base] of [['list', 'topic', TOPICS], ['conf', 'conf', CONF]]) {
+            const theirs = lists()[sec], have = new Set(theirs.map(t => t.id)), extra = (mine[k] || []).filter(t => !have.has(t.id) && !base.some(b => b.id === t.id));
+            if (extra.length) { S.items[id][k] = [...theirs, ...extra]; if (k === 'list') S.items[id].v = TOPICS_V; more = true; }
           }
           if (more) S.dirty[id] = 1;
         } else if (!mine.deleted) {
@@ -151,7 +200,7 @@ function rich(t) {
   }
   return out + (ul ? '</ul>' : '');
 }
-const meta = i => [S.sec !== 'topic' && topicName(i.topic), i.type === 'case' ? [S.sec !== 'conf' && nameIn('conf', kindId(i)), thDate(i.date)].filter(Boolean).join(' · ') : (i.tags || []).join(', '),
+const meta = i => [S.sec !== 'topic' ? topicName(i.topic) : i.topic !== S.id && nameIn('topic', i.topic), i.type === 'case' ? [S.sec !== 'conf' && nameIn('conf', kindId(i)), thDate(i.date)].filter(Boolean).join(' · ') : (i.tags || []).join(', '),
   i.qs.length && `${i.qs.length} คำถาม`, i.photos.length && `${i.photos.length} รูป`].filter(Boolean).join(' · ');
 const hay = i => [i.title, topicName(i.topic), nameIn('conf', kindId(i)), i.practical, i.content, (i.tags || []).join(' '), nameIn('conf', kindId(i)), ...i.qs.map(q => q.q + ' ' + q.a), ...i.photos.map(p => p.cap)].join(' ').toLowerCase();
 
@@ -170,9 +219,18 @@ const MENU = '<button class="link tomenu" data-act="home">‹ เมนู</butt
 function panelHtml() {
   const items = live(), qs = allQs(), L = lists();
   const row = (sec, id, name, n, own) => `<button class="tp" data-act="go" data-sec="${sec}" data-v="${esc(id)}"${own ? ' data-own' : ''} aria-current="${S.sec === sec && S.id === id}"><span>${esc(name)}</span><small>${n || ''}</small></button>`;
-  const count = (sec, id) => items.filter(i => within(i, sec, id)).length;
-  const section = sec => `<h3>${SEC[sec].title}</h3><div class="own" data-sec="${sec}">${L[sec].map(t => row(sec, t.id, t.name, count(sec, t.id), true)).join('')}</div>${count(sec, 'none') ? row(sec, 'none', 'ไม่ระบุ' + SEC[sec].word, count(sec, 'none')) : ''}
-  ${S.adding === sec ? `<form id="tpform"><input class="in" id="tpin" placeholder="${SEC[sec].ph}" aria-label="${SEC[sec].ph}" maxlength="80"><div class="two"><button type="button" class="btn" data-act="listadd" data-v="">ยกเลิก</button><button class="btn pri">เพิ่ม</button></div></form>` : `<button class="tp link" data-act="listadd" data-v="${sec}">${SEC[sec].add}</button>`}`;
+  const inTopic = {}, up = Object.fromEntries(L.topic.map(t => [t.id, parentOf(t.id, L.topic)]));
+  items.forEach(i => { for (const id of [i.topic, up[i.topic]]) if (id) inTopic[id] = (inTopic[id] || 0) + 1; });
+  const count = (sec, id) => sec === 'topic' && id !== 'none' ? inTopic[id] : items.filter(i => within(i, sec, id)).length;
+  const adder = (key, ph, label) => S.adding === key ? `<form id="tpform"><input class="in" id="tpin" placeholder="${ph}" aria-label="${ph}" maxlength="80"><div class="two"><button type="button" class="btn" data-act="listadd" data-v="">ยกเลิก</button><button class="btn pri">เพิ่ม</button></div></form>` : `<button class="tp link" data-act="listadd" data-v="${esc(key)}">${label}</button>`;
+  const leaf = (sec, t) => `<div class="unit" data-v="${esc(t.id)}">${row(sec, t.id, t.name, count(sec, t.id), true)}</div>`;
+  const branch = t => {
+    const subs = siblings(L.topic, t.id), key = 'sub:' + t.id, open = S.adding === key || (subs.length && S.unfold.includes(t.id));
+    return `<div class="unit" data-v="${esc(t.id)}"><div class="trow">${subs.length ? `<button class="twist" data-act="twist" data-v="${esc(t.id)}" aria-expanded="${!!open}" aria-label="หัวข้อย่อยของ ${esc(t.name)}"></button>` : '<i class="twist"></i>'}${row('topic', t.id, t.name, count('topic', t.id), true)}</div>
+    ${open ? `<div class="subs"><div class="own" data-sec="topic">${subs.map(x => leaf('topic', x)).join('')}</div>${adder(key, 'ชื่อหัวข้อย่อยใหม่', '+ เพิ่มหัวข้อย่อย')}</div>` : ''}</div>`;
+  };
+  const section = sec => `<h3>${SEC[sec].title}</h3><div class="own" data-sec="${sec}">${sec === 'topic' ? siblings(L.topic, '').map(branch).join('') : L[sec].map(t => leaf(sec, t)).join('')}</div>${count(sec, 'none') ? row(sec, 'none', 'ไม่ระบุ' + SEC[sec].word, count(sec, 'none')) : ''}
+  ${adder(sec, SEC[sec].ph, SEC[sec].add)}`;
   return `<aside class="topics" aria-label="เมนู"><div class="tphead"><b>Cardio Note</b><button data-act="zoom" data-v="-1" aria-label="ลดขนาดอักษร">−</button><span aria-live="polite">${Math.round(S.zoom * 100)}%</span><button data-act="zoom" data-v="1" aria-label="เพิ่มขนาดอักษร">+</button></div>
   <div class="tplist">${row('all', '', 'ทั้งหมด', items.length)}${section('topic')}${section('conf')}
   <h3>คำถาม</h3>${row('quiz', '', 'ทุกระดับ', qs.length)}${Object.entries(LV).map(([k, v]) => row('quiz', k, v, qs.filter(x => x.q.lv === k).length)).join('')}
@@ -181,7 +239,7 @@ function panelHtml() {
 }
 function listHtml() {
   const tags = [...new Set(live('note').filter(i => within(i, S.sec, S.id)).flatMap(i => i.tags || []))].sort();
-  return `${MENU}<div class="head wrap"><h1>${esc(headName())}</h1>${SEC[S.sec] && S.id !== 'none' ? '<button class="link sub" data-act="listedit">แก้ชื่อหรือลบ</button>' : ''}<button class="link" data-act="new">${S.sec === 'conf' ? '+ จดใหม่' : '+ เพิ่ม'}</button></div>
+  return `${MENU}<div class="head wrap"><h1>${esc(headName())}</h1>${SEC[S.sec] && S.id !== 'none' ? `<button class="link sub" data-act="listedit">แก้ไข${word()}</button>` : ''}<button class="link" data-act="new">${S.sec === 'conf' ? '+ จดใหม่' : '+ เพิ่ม'}</button></div>
   <input class="in" id="find" type="search" placeholder="ค้นหา note, คำถาม, tag" aria-label="ค้นหา" value="${esc(S.find)}">
   ${tags.length ? `<div class="chips">${['', ...tags].map(t => `<button class="chip" data-act="tag" data-v="${esc(t)}" aria-pressed="${S.tag === t}">${esc(t || 'ทุก tag')}</button>`).join('')}</div>` : ''}
   <div id="rows">${rowsHtml()}</div>`;
@@ -207,7 +265,7 @@ function editHtml(i) {
   return `<div class="head"><h1>${isCase ? 'จดเคส' : 'แก้ไข note'}</h1><button class="sync" data-act="settings">${syncText()}</button><button class="link" data-act="done">เสร็จ</button></div>
   ${isCase ? `<div class="chips">${lists().conf.map(k => `<button class="chip" data-act="kind" data-v="${esc(k.id)}" aria-pressed="${kindId(i) === k.id}">${esc(k.name)}</button>`).join('')}</div>` : ''}
   <label class="f">ชื่อเรื่อง<input class="in" data-k="title" value="${esc(i.title)}"></label>
-  <label class="f">Topic<select class="in" data-k="topic"><option value="">ไม่ระบุ</option>${lists().topic.map(t => `<option value="${esc(t.id)}"${i.topic === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+  <label class="f">Topic<select class="in" data-k="topic"><option value="">ไม่ระบุ</option>${topicTree().map(t => `<option value="${esc(t.id)}"${i.topic === t.id ? ' selected' : ''}>${parentOf(t.id) ? '\u2003' : ''}${esc(t.name)}</option>`).join('')}</select></label>
   ${isCase ? `<label class="f">วันที่<input class="in" type="date" data-k="date" value="${esc(i.date)}"></label>` + area('content', 'จดระหว่างฟัง (บรรทัดที่ขึ้นต้นด้วย ? คือคำถาม)', 9, '- ประเด็นสำคัญ&#10;? คำถามที่นึกได้') + '<p class="muted">ไม่ต้องใส่ชื่อ, HN หรือข้อมูลที่ระบุตัวผู้ป่วย</p><button class="btn" data-act="pull">ย้ายบรรทัด ? ไปเป็นคำถาม</button>'
     : `<label class="f">Tag</label><div class="chips">${tags.map(t => `<button class="chip" data-act="nt" data-v="${esc(t)}" aria-pressed="${i.tags.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="addtag">+ tag ใหม่</button></div><div id="tagnew"></div>`
     + area('practical', 'ใช้จริง (practical point)', 5, '- ขึ้นต้นด้วยขีดเพื่อทำเป็นข้อ') + area('content', 'เนื้อหา', 8, '')}
@@ -234,7 +292,7 @@ function quizHtml() {
   const z = S.quiz, c = quizCur();
   const have = live().filter(i => i.qs.some(q => q.q.trim())), opt = (v, t) => `<option value="${esc(v)}"${z.src === v ? ' selected' : ''}>${esc(t)}</option>`;
   const grp = (t, h) => h ? `<optgroup label="${t}">${h}</optgroup>` : '';
-  const secOpts = k => lists()[k].filter(t => have.some(i => within(i, k, t.id))).map(t => opt(k + ':' + t.id, t.name)).join('');
+  const secOpts = k => (k === 'topic' ? topicTree() : lists()[k]).filter(t => have.some(i => within(i, k, t.id))).map(t => opt(k + ':' + t.id, k === 'topic' ? topicName(t.id) : t.name)).join('');
   let body;
   if (c) body = `<p class="muted"><span class="lv ${c.q.lv}">${LV[c.q.lv]}</span> ${esc(c.i.title)} · ข้อ ${z.at + 1} จาก ${z.order.length}</p><div class="big">${esc(c.q.q)}</div>
     ${z.show ? `<div class="ans"><b>เฉลย</b>${c.q.a ? rich(c.q.a) : '<p>ยังไม่ได้ใส่เฉลย</p>'}</div>` : '<button class="btn wide" data-act="show">ดูเฉลย</button>'}
@@ -357,16 +415,27 @@ function leave() { // รายการที่เปิดใหม่แต�
   }
   S.edit = false;
 }
+function unfold(id, on) { S.unfold = S.unfold.filter(x => x !== id); if (on) S.unfold.push(id); ls.set('unfold', S.unfold); }
+const word = () => S.sec === 'topic' && parentOf(S.id) ? 'หัวข้อย่อย' : SEC[S.sec].word;
 const ACT = {
   home() { leave(); S.home = true; S.open = null; render(); },
-  go(b) { leave(); S.sec = b.dataset.sec; S.id = b.dataset.v; S.home = false; S.open = null; S.find = ''; S.tag = ''; if (S.sec === 'quiz') { S.quiz.src = ''; deal(); } render(); sync(); },
+  go(b) { leave(); S.sec = b.dataset.sec; S.id = b.dataset.v; if (S.sec === 'topic' && matchMedia('(min-width:900px)').matches) unfold(S.id, true); S.home = false; S.open = null; S.find = ''; S.tag = ''; if (S.sec === 'quiz') { S.quiz.src = ''; deal(); } render(); sync(); },
+  twist(b) { const id = b.dataset.v; unfold(id, !S.unfold.includes(id)); repaint(); const n = [...document.querySelectorAll('.twist[data-v]')].find(x => x.dataset.v === id); if (n) n.focus({ preventScroll: true }); },
+  subadd() { const id = S.id; closeModal(); S.home = true; unfold(id, true); ACT.listadd({ dataset: { v: 'sub:' + id } }); },
   listadd(b) { S.adding = b.dataset.v; repaint(); if (S.adding) { $('#tpin').focus(); $('#tpform').scrollIntoView({ block: 'nearest' }); } },
   listedit() {
-    const w = SEC[S.sec].word;
-    $('#modal').innerHTML = `<div class="inner"><div class="head"><button class="link" data-act="closemodal">ยกเลิก</button><h1>แก้${w}</h1></div><label class="f">ชื่อ${w}<input class="in" id="tname" maxlength="80" value="${esc(headName())}"></label><button class="btn pri wide" data-act="listsave">บันทึก</button><button class="btn wide" data-act="listdel">ลบ${w}นี้</button></div>`;
+    const w = word();
+    $('#modal').innerHTML = `<div class="inner"><div class="head"><button class="link" data-act="closemodal">ยกเลิก</button><h1>แก้${w}</h1></div><label class="f">ชื่อ${w}<input class="in" id="tname" maxlength="80" value="${esc(headName())}"></label><button class="btn pri wide" data-act="listsave">บันทึก</button>${S.sec === 'topic' && !parentOf(S.id) ? '<button class="btn wide" data-act="subadd">+ เพิ่มหัวข้อย่อย</button>' : ''}<button class="btn wide" data-act="listdel">ลบ${w}นี้</button></div>`;
   },
   listsave() { const v = $('#tname').value.trim(); if (!v) return toast('ใส่ชื่อก่อน'); saveList(S.sec, lists()[S.sec].map(t => t.id === S.id ? { ...t, name: v } : t)); closeModal(); repaint(); },
-  listdel() { const w = SEC[S.sec].word; if (!confirm(`ลบ${w} "${headName()}"? สิ่งที่จดไว้ข้างในยังอยู่ และจะย้ายไป "ไม่ระบุ${w}"`)) return; saveList(S.sec, lists()[S.sec].filter(t => t.id !== S.id)); S.sec = 'all'; S.id = ''; closeModal(); render(); },
+  listdel() {
+    const w = word(), id = S.id, p = S.sec === 'topic' ? parentOf(id) : '', subs = S.sec === 'topic' && !p ? siblings(lists().topic, id).length : 0;
+    if (!confirm(`ลบ${w} "${headName()}"${subs ? ` และหัวข้อย่อย ${subs} หัวข้อ` : ''}? สิ่งที่จดไว้ข้างในยังอยู่ และจะย้ายไป "${p ? nameIn('topic', p) : 'ไม่ระบุ' + w}"`)) return;
+    if (p) live().filter(i => i.topic === id).forEach(i => { i.topic = p; touch(i); });
+    saveList(S.sec, lists()[S.sec].filter(t => t.id !== id && t.p !== id));
+    if (p) S.id = p; else { S.sec = 'all'; S.id = ''; }
+    closeModal(); render();
+  },
   zoom(b) { S.zoom = Math.min(1.6, Math.max(.8, Math.round((S.zoom + .1 * b.dataset.v) * 10) / 10)); ls.set('zoom', S.zoom); look(); $('.tphead span').textContent = Math.round(S.zoom * 100) + '%'; },
   tag(b) { S.tag = b.dataset.v; repaint(); },
   open(b) { leave(); S.home = false; S.open = b.dataset.id; render(); },
@@ -424,16 +493,17 @@ function startDrag() { if (!hold) return; clearTimeout(hold.t); drag = hold; hol
 function endDrag(save) {
   if (hold) { clearTimeout(hold.t); hold = null; }
   if (!drag) return;
-  const box = drag.el.parentNode;
+  const box = drag.el.parentNode, was = drag.was;
   drag = null; skipClick = true; setTimeout(() => { skipClick = false; }, 50);
-  if (save) { const sec = box.dataset.sec, ids = [...box.children].map(b => b.dataset.v), old = lists()[sec]; if (ids.some((v, n) => v !== old[n].id)) saveList(sec, ids.map(v => old.find(t => t.id === v))); }
+  if (save) { const ids = [...box.children].map(b => b.dataset.v); if (ids.some((v, n) => v !== was[n])) reorder(box.dataset.sec, ids); }
   repaint();
 }
 document.addEventListener('pointerdown', e => {
   const el = e.target.closest('[data-own]');
   if (e.target.id === 'grip') { e.preventDefault(); e.target.setPointerCapture(e.pointerId); e.target.classList.add('on'); return; }
   if (!el || e.button) return;
-  hold = { el, x: e.clientX, y: e.clientY, id: e.pointerId, t: setTimeout(startDrag, 350) };
+  const unit = el.closest('.unit');
+  hold = { el: unit, was: [...unit.parentNode.children].map(c => c.dataset.v), x: e.clientX, y: e.clientY, id: e.pointerId, t: setTimeout(startDrag, 350) };
 });
 document.addEventListener('pointermove', e => {
   const g = $('#grip.on');
@@ -455,18 +525,18 @@ document.addEventListener('keydown', e => {
   if (e.target.id === 'grip' && /^Arrow(Left|Right)$/.test(e.key)) { setWidth(S.width + (e.key === 'ArrowLeft' ? -20 : 20)); ls.set('width', S.width); }
   if (e.altKey && /^Arrow(Up|Down)$/.test(e.key) && e.target.matches('[data-own]')) {
     e.preventDefault();
-    const sec = e.target.dataset.sec, l = [...lists()[sec]], a = l.findIndex(t => t.id === e.target.dataset.v), b = a + (e.key === 'ArrowUp' ? -1 : 1);
-    if (!l[b]) return;
-    [l[a], l[b]] = [l[b], l[a]]; saveList(sec, l); repaint(); $(`.own[data-sec=${sec}]`).children[b].focus();
+    const { sec, v } = e.target.dataset, ids = [...e.target.closest('.own').children].map(c => c.dataset.v), a = ids.indexOf(v), b = a + (e.key === 'ArrowUp' ? -1 : 1);
+    if (!ids[b]) return;
+    [ids[a], ids[b]] = [ids[b], ids[a]]; reorder(sec, ids); repaint(); [...document.querySelectorAll('[data-own]')].find(x => x.dataset.sec === sec && x.dataset.v === v).focus();
   }
 });
 document.addEventListener('submit', e => {
   if (e.target.id !== 'tpform') return;
   e.preventDefault();
-  const name = $('#tpin').value.trim(), sec = S.adding, l = lists()[sec];
+  const name = $('#tpin').value.trim(), p = S.adding.startsWith('sub:') ? S.adding.slice(4) : '', sec = p ? 'topic' : S.adding, l = lists()[sec];
   if (!name) return toast('ใส่ชื่อก่อน');
-  if (l.some(t => t.name.toLowerCase() === name.toLowerCase())) return toast('มีชื่อนี้แล้ว');
-  saveList(sec, [...l, { id: uid(), name }]); S.adding = ''; repaint();
+  if ((sec === 'topic' ? siblings(l, p) : l).some(t => t.name.toLowerCase() === name.toLowerCase())) return toast('มีชื่อนี้แล้ว');
+  saveList(sec, [...l, p ? { id: uid(), name, p } : { id: uid(), name }]); S.adding = ''; repaint();
 });
 document.addEventListener('click', e => { if (skipClick) return; const b = e.target.closest('[data-act]'); if (b && !b.disabled) ACT[b.dataset.act](b); });
 document.addEventListener('input', e => {
