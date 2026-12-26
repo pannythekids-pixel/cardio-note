@@ -1,6 +1,6 @@
 'use strict';
 const $ = s => document.querySelector(s);
-const LV = { st: 'นศพ.', re: 'Resident', fe: 'Fellow' };
+const LV = { me: 'ทบทวนเอง', st: 'นศพ.', re: 'Resident', fe: 'Fellow' };
 const TAGS = ['ECG', 'Echo', 'Cath', 'ยา'];
 const CONF = [{ id: 'grand', name: 'Grand round' }, { id: 'case', name: 'Interesting case' }];
 const SEC = { topic: { title: 'Topic', add: '+ เพิ่มหัวข้อ', ph: 'ชื่อหัวข้อใหม่', word: 'หัวข้อ' }, conf: { title: 'Conference', add: '+ เพิ่มประเภท', ph: 'ชื่อประเภทใหม่', word: 'ประเภท' } };
@@ -58,6 +58,7 @@ const S = {
   unfold: ls.get('unfold', []), // หัวข้อหลักที่กางหัวข้อย่อยอยู่ในเครื่องนี้
   width: ls.get('width', 270), zoom: ls.get('zoom', 1),
   quiz: { src: '', hide: true, order: [], at: 0, show: false },
+  qview: ls.get('qview', 'full'), flip: new Set(), // มุมมอง Q&A ตอนอ่าน (full / list) และข้อที่เปิดหรือปิดต่างจากมุมมองนั้น
   busy: false, err: ''
 };
 const live = type => Object.values(S.items).filter(i => !i.deleted && (type ? i.type === type : i.type !== 'topics'));
@@ -78,6 +79,7 @@ const topicName = id => [nameIn('topic', parentOf(id)), nameIn('topic', id)].fil
 /* เรียงพี่น้องกลุ่มเดียวกันใหม่ตาม ids โดยหัวข้ออื่นอยู่ที่เดิม */
 function reorder(sec, ids) {
   if (sec === 'pin') return saveList(sec, ids);
+  if (sec === 'qs') { const i = cur(); i.qs.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return touch(i); }
   const l = lists()[sec], group = new Set(ids), byId = new Map(l.map(t => [t.id, t])); let n = 0;
   saveList(sec, l.map(t => group.has(t.id) ? byId.get(ids[n++]) : t));
 }
@@ -256,33 +258,37 @@ function listHtml() {
   ${tags.length ? `<div class="chips">${['', ...tags].map(t => `<button class="chip" data-act="tag" data-v="${esc(t)}" aria-pressed="${S.tag === t}">${esc(t || 'ทุก tag')}</button>`).join('')}</div>` : ''}
   <div id="rows">${rowsHtml()}</div>`;
 }
-const photosHtml = (i, edit) => i.photos.length ? `<div class="photos">${i.photos.map((p, n) => `<figure><button class="ph" data-act="photo" data-photo="${esc(p.id)}" data-cap="${esc(p.cap)}">กำลังโหลดรูป…</button><figcaption>${esc(p.cap)}${edit ? `<button class="link" data-act="delphoto" data-n="${n}">ลบ</button>` : ''}</figcaption></figure>`).join('')}</div>` : '';
+/* รูปที่มี q = id ของ Q&A อยู่ใต้คำตอบนั้น ที่เหลือ (รวมรูปของข้อที่ลบไปแล้ว) อยู่ในหัวข้อ "รูป" */
+const photosHtml = (i, edit, q = '') => { const l = i.photos.map((p, n) => [p, n]).filter(([p]) => (p.q && i.qs.some(x => x.id === p.q) ? p.q : '') === q); return l.length ? `<div class="photos">${l.map(([p, n]) => `<figure><button class="ph" data-act="photo" data-photo="${esc(p.id)}" data-cap="${esc(p.cap)}">กำลังโหลดรูป…</button><figcaption>${esc(p.cap)}${edit ? `<button class="link" data-act="delphoto" data-n="${n}">ลบ</button>` : ''}</figcaption></figure>`).join('')}</div>` : ''; };
 
 function viewHtml(i) {
   const isCase = i.type === 'case';
   const sec = (h, b) => b ? `<h2>${h}</h2>${b}` : '';
+  const list = S.qview === 'list', opened = q => list === S.flip.has(q.id);
+  const qa = i.qs.length ? `<div class="qh"><h2>Q&amp;A</h2><div class="chips">${[['full', 'เต็ม'], ['list', 'List']].map(([k, t]) => `<button class="chip" data-act="qview" data-v="${k}" aria-pressed="${S.qview === k}">${t}</button>`).join('')}</div></div><div class="own${list ? ' qlist' : ''}" data-sec="qs">` + i.qs.map(q => `<details class="qv unit" data-v="${q.id}"${opened(q) ? ' open' : ''}><summary data-own><span>${esc(q.q)}${q.lv === 'me' ? '' : ` <span class="lv ${q.lv}">${LV[q.lv]}</span>`}${q.asked ? ' <span class="muted">ถามแล้ว</span>' : ''}</span><i class="hd"></i></summary>${rich(q.a)}${photosHtml(i, false, q.id)}</details>`).join('') + '</div>' : '';
   const txt = t => t && t.trim() ? `<div class="txt">${rich(t)}</div>` : '';
   return `<div class="head"><button class="link back" data-act="back">กลับ</button><h1>${esc(i.title || 'ยังไม่มีชื่อ')}</h1><button class="link" data-act="edit">แก้ไข</button></div>
   <p class="muted">${esc([isCase && nameIn('conf', kindId(i)), isCase && thDate(i.date), topicName(i.topic) && 'Topic: ' + topicName(i.topic), ...(i.tags || [])].filter(Boolean).join(' · '))}</p>
-  ${isCase ? '' : sec('ใช้จริง', txt(i.practical))}${sec(isCase ? 'สิ่งที่จด' : 'เนื้อหา', txt(i.content))}${sec('รูป', photosHtml(i))}
-  ${sec(isCase ? 'ชุดคำถามจากเคสนี้' : 'คำถามไว้ถาม', i.qs.map(q => `<div class="q"><span class="lv ${q.lv}">${LV[q.lv]}</span>${q.asked ? ' <span class="muted">ถามแล้ว</span>' : ''}<p>${esc(q.q)}</p>${q.a ? `<details><summary>เฉลย</summary>${rich(q.a)}</details>` : ''}</div>`).join(''))}
+  ${isCase ? '' : qa + sec('ใช้จริง', txt(i.practical))}${sec(isCase ? 'สิ่งที่จด' : 'เนื้อหา', txt(i.content))}${sec('รูป', photosHtml(i))}${isCase ? qa : ''}
   ${i.qs.length ? '<button class="btn pri wide" data-act="quizthis">เริ่มถามชุดนี้</button>' : ''}`;
 }
-const qeHtml = (q, n) => `<div class="qe"><div class="row"><select class="in" data-q="${n}" data-k="lv" aria-label="ระดับ">${Object.entries(LV).map(([k, v]) => `<option value="${k}"${q.lv === k ? ' selected' : ''}>${v}</option>`).join('')}</select><button class="link" data-act="delq" data-n="${n}">ลบ</button></div>
-  <textarea class="in" rows="2" data-q="${n}" data-k="q" placeholder="คำถาม" aria-label="คำถาม">${esc(q.q)}</textarea><textarea class="in" rows="2" data-q="${n}" data-k="a" placeholder="เฉลย (ใส่ทีหลังได้)" aria-label="เฉลย">${esc(q.a)}</textarea></div>`;
+const qeHtml = (q, n) => `<div class="qe unit" data-id="${q.id}" data-v="${q.id}"><div class="ln"><b>Q</b><textarea class="in" rows="1" data-q="${n}" data-k="q" placeholder="คำถาม แล้วกด Enter" aria-label="คำถาม">${esc(q.q)}</textarea><i class="hd"></i></div>
+  <div class="ln"><b>A</b><textarea class="in" rows="1" data-q="${n}" data-k="a" placeholder="คำตอบ คือสิ่งที่จะจด" aria-label="คำตอบ">${esc(q.a)}</textarea></div>${photosHtml(cur(), true, q.id)}
+  <div class="row"><select class="in" data-q="${n}" data-k="lv" aria-label="ใช้กับใคร">${Object.entries(LV).map(([k, v]) => `<option value="${k}"${q.lv === k ? ' selected' : ''}>${k === 'me' ? v : 'ไว้ถาม ' + v}</option>`).join('')}</select><label class="link pic">+ รูป<input type="file" accept="image/*" data-file="${q.id}" hidden></label><button class="link" data-act="delq" data-n="${n}">ลบ</button></div></div>`;
 function editHtml(i) {
   const isCase = i.type === 'case';
   const area = (k, l, r, p) => `<label class="f">${l}<textarea class="in" data-k="${k}" rows="${r}" placeholder="${p}">${esc(i[k])}</textarea></label>`;
+  const qa = `<h2>Q&amp;A</h2><div id="qs" class="own" data-sec="qs">${i.qs.map(qeHtml).join('')}</div><button class="btn wide" data-act="addq">+ เพิ่ม Q&amp;A</button>`;
   const tags = [...new Set([...TAGS, ...live('note').flatMap(x => x.tags || [])])];
   return `<div class="head"><h1>${isCase ? 'จดเคส' : 'แก้ไข note'}</h1><button class="sync" data-act="settings">${syncText()}</button><button class="link" data-act="done">เสร็จ</button></div>
   ${isCase ? `<div class="chips">${lists().conf.map(k => `<button class="chip" data-act="kind" data-v="${esc(k.id)}" aria-pressed="${kindId(i) === k.id}">${esc(k.name)}</button>`).join('')}</div>` : ''}
   <label class="f">ชื่อเรื่อง<input class="in" data-k="title" value="${esc(i.title)}"></label>
   <label class="f">Topic<select class="in" data-k="topic"><option value="">ไม่ระบุ</option>${topicTree().map(t => `<option value="${esc(t.id)}"${i.topic === t.id ? ' selected' : ''}>${parentOf(t.id) ? '\u2003' : ''}${esc(t.name)}</option>`).join('')}</select></label>
   ${isCase ? `<label class="f">วันที่<input class="in" type="date" data-k="date" value="${esc(i.date)}"></label>` + area('content', 'จดระหว่างฟัง (บรรทัดที่ขึ้นต้นด้วย ? คือคำถาม)', 9, '- ประเด็นสำคัญ&#10;? คำถามที่นึกได้') + '<p class="muted">ไม่ต้องใส่ชื่อ, HN หรือข้อมูลที่ระบุตัวผู้ป่วย</p><button class="btn" data-act="pull">ย้ายบรรทัด ? ไปเป็นคำถาม</button>'
-    : `<label class="f">Tag</label><div class="chips">${tags.map(t => `<button class="chip" data-act="nt" data-v="${esc(t)}" aria-pressed="${i.tags.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="addtag">+ tag ใหม่</button></div><div id="tagnew"></div>`
+    : `<label class="f">Tag</label><div class="chips">${tags.map(t => `<button class="chip" data-act="nt" data-v="${esc(t)}" aria-pressed="${i.tags.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="addtag">+ tag ใหม่</button></div><div id="tagnew"></div>${qa}`
     + area('practical', 'ใช้จริง (practical point)', 5, '- ขึ้นต้นด้วยขีดเพื่อทำเป็นข้อ') + area('content', 'เนื้อหา', 8, '')}
-  <h2>รูป</h2>${photosHtml(i, true)}<label class="btn" style="display:inline-block;margin-top:10px;cursor:pointer">+ เพิ่มรูป<input id="file" type="file" accept="image/*" hidden></label>
-  <h2>คำถาม</h2><div id="qs">${i.qs.map(qeHtml).join('')}</div><button class="btn wide" data-act="addq">+ เพิ่มคำถาม</button>
+  <h2>รูป</h2>${photosHtml(i, true)}<label class="btn" style="display:inline-block;margin-top:10px;cursor:pointer">+ เพิ่มรูป<input id="file" type="file" accept="image/*" hidden></label> <span class="muted">หรือวางรูปที่คัดลอกมาด้วย Ctrl+V / ⌘V</span>
+  ${isCase ? qa : ''}
   <p style="margin-top:32px"><button class="link" data-act="del">ลบ${isCase ? 'เคส' : ' note '}นี้</button></p>`;
 }
 
@@ -307,7 +313,7 @@ function quizHtml() {
   const secOpts = k => (k === 'topic' ? topicTree() : lists()[k]).filter(t => have.some(i => within(i, k, t.id))).map(t => opt(k + ':' + t.id, k === 'topic' ? topicName(t.id) : t.name)).join('');
   let body;
   if (c) body = `<p class="muted"><span class="lv ${c.q.lv}">${LV[c.q.lv]}</span> ${esc(c.i.title)} · ข้อ ${z.at + 1} จาก ${z.order.length}</p><div class="big">${esc(c.q.q)}</div>
-    ${z.show ? `<div class="ans"><b>เฉลย</b>${c.q.a ? rich(c.q.a) : '<p>ยังไม่ได้ใส่เฉลย</p>'}</div>` : '<button class="btn wide" data-act="show">ดูเฉลย</button>'}
+    ${z.show ? `<div class="ans"><b>เฉลย</b>${c.q.a ? rich(c.q.a) : '<p>ยังไม่ได้ใส่เฉลย</p>'}${photosHtml(c.i, false, c.q.id)}</div>` : '<button class="btn wide" data-act="show">ดูเฉลย</button>'}
     <div class="two"><button class="btn" data-act="asked" aria-pressed="${!!c.q.asked}">${c.q.asked ? 'ยกเลิก "ถามแล้ว"' : 'ถามแล้ว'}</button><button class="btn pri" data-act="next">ข้อถัดไป</button></div>`;
   else if (!allQs().length) body = '<p class="muted">ยังไม่มีคำถาม เพิ่มได้จากหน้า Note หรือ จดเร็ว</p>';
   else body = `<p>${z.order.length ? 'ถามครบชุดนี้แล้ว' : 'ไม่มีคำถามที่ตรงกับตัวกรองนี้'}</p><div class="two"><button class="btn" data-act="reshuffle">เริ่มใหม่</button><button class="btn" data-act="clearasked">ล้างเครื่องหมาย "ถามแล้ว"</button></div>`;
@@ -325,8 +331,10 @@ function render() {
     : `<section class="pane list${it ? ' split' : ''}"><div class="inner">${listHtml()}</div></section>` + (it ? `<section class="pane"><div class="inner">${S.edit ? editHtml(it) : viewHtml(it)}</div></section>` : '');
   $('#app').innerHTML = `${barHtml()}<main class="${it && S.sec !== 'quiz' ? 'has-detail' : ''}${S.home ? ' home' : ''}">${panelHtml()}${main}</main>`;
   $('.tplist').scrollTop = py;
-  loadPhotos();
+  loadPhotos(); document.querySelectorAll('.qe textarea').forEach(grow);
 }
+/* ช่อง Q&A สูงตามข้อความ */
+function grow(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
 /* วาดใหม่โดยไม่เสียตำแหน่งที่เลื่อนอยู่ */
 function repaint() {
   const y = [...document.querySelectorAll('.pane')].map(p => p.scrollTop);
@@ -336,7 +344,7 @@ function repaint() {
 
 /* ---------- เพิ่มรูป: ปิดดำ / ครอบ ---------- */
 let ed = null;
-async function openPhoto(file) {
+async function openPhoto(file, q = '') {
   if (!S.cfg) { toast('ต่อ Google Drive ก่อน แล้วจึงเพิ่มรูปได้'); return settings(); }
   const img = new Image(), u = URL.createObjectURL(file);
   try { img.src = u; await img.decode(); } catch (e) { return toast('เปิดไฟล์รูปนี้ไม่ได้ ลองบันทึกเป็น JPG หรือ PNG'); }
@@ -345,7 +353,7 @@ async function openPhoto(file) {
   c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
   URL.revokeObjectURL(u);
-  ed = { base: c, undo: [], mode: 'mask', id: S.open };
+  ed = { base: c, undo: [], mode: 'mask', id: S.open, q };
   $('#modal').innerHTML = `<div class="inner"><div class="head"><button class="link" data-act="closemodal">ยกเลิก</button><h1>เพิ่มรูป</h1></div><canvas id="cv" aria-label="รูปที่กำลังแก้"></canvas>
   <div class="chips"><button class="chip" data-act="mode" data-v="mask" aria-pressed="true">ปิดดำ</button><button class="chip" data-act="mode" data-v="crop" aria-pressed="false">ครอบ</button><button class="chip" data-act="undo">ย้อนกลับ</button></div>
   <p class="muted" id="hint">ลากบนรูปเพื่อปิดชื่อ, HN, วันที่ และใบหน้า</p>
@@ -385,7 +393,7 @@ async function upload() {
   try {
     const data = ed.base.toDataURL('image/jpeg', .88); // วาดใหม่ทั้งรูป ข้อมูลที่ฝังในไฟล์เดิมจึงไม่ติดไป
     const { id } = await api('upload', [(it.title || 'photo') + (cap ? ' - ' + cap : ''), data.split(',')[1]]);
-    it.photos.push({ id, cap }); touch(it); closeModal(); repaint(); toast('เก็บรูปใน Google Drive แล้ว');
+    it.photos.push(ed.q ? { id, cap, q: ed.q } : { id, cap }); touch(it); closeModal(); repaint(); toast('เก็บรูปใน Google Drive แล้ว');
   } catch (e) { if (ed) ed.saving = false; b.disabled = false; b.textContent = 'ลองอัปโหลดอีกครั้ง'; toast(e.message); }
 }
 function closeModal() { $('#modal').innerHTML = ''; ed = null; }
@@ -416,12 +424,12 @@ async function logout() {
 
 /* ---------- ปุ่ม ---------- */
 const cur = () => S.items[S.open];
-const blankQ = (q = '', lv = 're') => ({ id: uid(), lv, q, a: '', asked: false });
+const blankQ = (q = '', lv = cur().type === 'case' ? 're' : 'me') => ({ id: uid(), lv, q, a: '', asked: false });
 const empty = i => ![i.title, i.practical, i.content].some(t => t && t.trim()) && !i.photos.length && !i.qs.some(q => q.q.trim() || q.a.trim());
 function leave() { // รายการที่เปิดใหม่แต่ไม่ได้พิมพ์อะไร ไม่ต้องเก็บ
   const i = cur();
   if (i && S.edit) {
-    const n = i.qs.length; i.qs = i.qs.filter(q => q.q.trim() || q.a.trim());
+    const n = i.qs.length; i.qs = i.qs.filter(q => q.q.trim() || q.a.trim() || i.photos.some(p => p.q === q.id));
     if (empty(i) && !i.rev && !S.busy) { delete S.items[i.id]; delete S.dirty[i.id]; persist(); }
     else if (n !== i.qs.length) touch(i);
   }
@@ -471,7 +479,8 @@ const ACT = {
   kind(b) { cur().kind = b.dataset.v; touch(cur()); repaint(); },
   nt(b) { const i = cur(), t = b.dataset.v; i.tags = i.tags.includes(t) ? i.tags.filter(x => x !== t) : [...i.tags, t]; touch(i); repaint(); },
   addtag() { $('#tagnew').innerHTML = '<input class="in" id="tagin" placeholder="ชื่อ tag แล้วกด Enter" aria-label="ชื่อ tag ใหม่">'; $('#tagin').focus(); },
-  addq() { cur().qs.push(blankQ()); touch(cur()); $('#qs').insertAdjacentHTML('beforeend', qeHtml(cur().qs.at(-1), cur().qs.length - 1)); $('#qs').lastElementChild.querySelector('textarea').focus(); },
+  addq() { cur().qs.push(blankQ()); touch(cur()); $('#qs').insertAdjacentHTML('beforeend', qeHtml(cur().qs.at(-1), cur().qs.length - 1)); const c = $('#qs').lastElementChild; c.querySelectorAll('textarea').forEach(grow); c.querySelector('textarea').focus(); c.scrollIntoView({ block: 'nearest' }); },
+  qview(b) { S.qview = b.dataset.v; ls.set('qview', S.qview); S.flip.clear(); repaint(); },
   delq(b) { cur().qs.splice(+b.dataset.n, 1); touch(cur()); repaint(); },
   pull() {
     const i = cur(), keep = [], got = [];
@@ -530,8 +539,8 @@ document.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') startDrag(); else { clearTimeout(hold.t); hold = null; } // นิ้วเลื่อนก่อนครบเวลา = เลื่อนจอ
   }
   if (!drag || e.pointerId !== drag.id) return;
-  const own = drag.el.parentNode, box = $('.tplist').getBoundingClientRect();
-  if (e.clientY < box.top + 30) $('.tplist').scrollTop -= 10; else if (e.clientY > box.bottom - 30) $('.tplist').scrollTop += 10;
+  const own = drag.el.parentNode, area = own.closest('.tplist, .pane'), box = area.getBoundingClientRect();
+  if (e.clientY < box.top + 30) area.scrollTop -= 10; else if (e.clientY > box.bottom - 30) area.scrollTop += 10;
   const next = [...own.children].filter(c => c !== drag.el).find(c => { const r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
   if ((next || null) !== drag.el.nextElementSibling) own.insertBefore(drag.el, next || null);
 });
@@ -564,11 +573,13 @@ document.addEventListener('input', e => {
   if (!S.edit || !t.dataset.k) return;
   const i = cur();
   if (t.dataset.q !== undefined) i.qs[+t.dataset.q][t.dataset.k] = t.value; else i[t.dataset.k] = t.value;
+  if (t.matches('.qe textarea')) grow(t);
   touch(i);
 });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'file' && t.files[0]) { openPhoto(t.files[0]); t.value = ''; }
+  if (t.dataset.file && t.files[0]) { openPhoto(t.files[0], t.dataset.file); t.value = ''; }
   if (t.id === 'qsrc') { S.quiz.src = t.value; deal(); render(); }
   if (t.id === 'qhide') { S.quiz.hide = t.checked; deal(); render(); }
 });
@@ -576,6 +587,34 @@ document.addEventListener('keydown', e => {
   if (e.target.id !== 'tagin' || e.key !== 'Enter' || e.isComposing) return;
   const v = e.target.value.trim(); if (v && !cur().tags.includes(v)) { cur().tags.push(v); touch(cur()); } repaint();
 });
+/* วางรูปจากคลิปบอร์ดได้ทุกที่ในหน้า note หรือเคสที่เปิดอยู่ ถ้ามีข้อความมาด้วย (เช่นจาก Word) ช่องพิมพ์จะได้ข้อความตามปกติ */
+document.addEventListener('paste', e => {
+  const d = e.clipboardData, f = d && [...d.files].find(x => x.type.startsWith('image/'));
+  if (!f || (e.target.matches && e.target.matches('input, textarea') && d.getData('text/plain').trim())) return;
+  e.preventDefault();
+  if (ed) return toast('บันทึกหรือยกเลิกรูปนี้ก่อน แล้วค่อยวางรูปถัดไป');
+  if ($('#modal').firstChild) return;
+  if (!S.open) return toast('เปิด note ที่จะใส่รูปก่อน แล้วค่อยวาง');
+  const c = e.target.closest && e.target.closest('.qe');
+  openPhoto(f, c ? c.dataset.id : '');
+});
+/* Q&A: บรรทัดแรกคือคำถาม Enter ไปที่คำตอบ, Ctrl/⌘+Enter ขึ้นข้อใหม่, วางข้อความหลายบรรทัดในช่องคำถามที่ว่างจะแยกให้เอง */
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing || !e.target.matches('.qe textarea')) return;
+  if (e.ctrlKey || e.metaKey) { e.preventDefault(); ACT.addq(); }
+  else if (e.target.dataset.k === 'q' && !e.shiftKey) { e.preventDefault(); e.target.closest('.qe').querySelector('[data-k=a]').focus(); }
+});
+document.addEventListener('paste', e => {
+  const t = e.target, q = S.edit && t.matches && t.matches('.qe [data-k=q]') && !t.value.trim() && cur().qs[+t.dataset.q];
+  const [first, ...rest] = q ? e.clipboardData.getData('text/plain').replace(/\r/g, '').trim().split('\n') : [''];
+  if (!rest.length) return;
+  e.preventDefault();
+  q.q = first.trim(); q.a = [rest.join('\n').trim(), q.a].filter(Boolean).join('\n'); touch(cur()); repaint();
+  document.querySelector(`[data-q="${t.dataset.q}"][data-k=a]`).focus();
+});
+document.addEventListener('toggle', e => { // จำข้อที่เปิดปิดไว้ การวาดหน้าใหม่จึงไม่เปลี่ยนสิ่งที่กำลังอ่าน
+  if (e.target.matches('.qv')) S.flip[e.target.open === (S.qview === 'full') ? 'delete' : 'add'](e.target.dataset.v);
+}, true);
 addEventListener('online', sync);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 
