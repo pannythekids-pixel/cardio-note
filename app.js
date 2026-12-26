@@ -185,13 +185,14 @@ function paintSync() { document.querySelectorAll('.sync').forEach(b => { b.textC
 /* ---------- รูป ---------- */
 const urls = {};
 /* รูปที่เพิ่งเพิ่มใช้ id ชั่วคราวและไฟล์อยู่ในเครื่องนี้ จนกว่า sync จะส่งขึ้น Drive ได้ ปิดแอปหรือเน็ตหลุดกลางทางก็ส่งต่อได้ */
+const bytes = {}; // ขนาดไฟล์จริงของรูปที่โหลดแล้ว ตรงกับไฟล์ใน Drive
 const realId = id => { while (renamed[id]) id = renamed[id]; return id; };
 const isNew = id => id.startsWith('new-'), waiting = {}, renamed = {}; // renamed: id ชั่วคราว → id จริง สำหรับรูปที่ Ctrl+Z เรียกกลับมา
 const picKey = id => location.origin + '/cn-photo/' + id;
 const picStore = async () => 'caches' in window ? caches.open('cn-photos') : null;
 async function holdPic(blob) {
   const id = 'new-' + uid(), c = await picStore();
-  waiting[id] = blob; urls[id] = URL.createObjectURL(blob);
+  waiting[id] = blob; bytes[id] = blob.size; urls[id] = URL.createObjectURL(blob);
   if (c) await c.put(picKey(id), new Response(blob)).catch(() => {}); // ที่ในเครื่องเต็ม: ยังส่งได้ถ้าไม่ปิดแอป
   return id;
 }
@@ -211,7 +212,7 @@ async function sendPics(id) {
     if (c) { if (now) await c.put(picKey(real), new Response(blob)).catch(() => {}); await c.delete(picKey(tmp)); }
     delete waiting[tmp];
     if (!now) { api('trashPhoto', [real]).catch(() => {}); continue; } // ลบหรือครอบใหม่ระหว่างที่กำลังส่ง
-    urls[real] = urls[tmp]; swapPic(i, tmp, real);
+    urls[real] = urls[tmp]; bytes[real] = bytes[tmp]; swapPic(i, tmp, real);
     if (pic && pic.id === tmp) pic.id = real;
     document.querySelectorAll(`[data-photo="${tmp}"]`).forEach(b => { b.dataset.photo = real; });
     document.querySelectorAll(`[data-pic="${tmp}"]`).forEach(b => { b.dataset.pic = real; });
@@ -239,7 +240,8 @@ async function photoUrl(id) {
     r = new Response(new Blob([Uint8Array.from(bin, c => c.charCodeAt(0))], { type: 'image/jpeg' }));
     if (cache) await cache.put(key, r.clone());
   }
-  return urls[id] = URL.createObjectURL(await r.blob());
+  const b = await r.blob(); bytes[id] = b.size;
+  return urls[id] = URL.createObjectURL(b);
 }
 function loadPhotos() {
   document.querySelectorAll('[data-photo]').forEach(async b => {
@@ -332,7 +334,7 @@ const SIZES = { s: 'เล็ก', m: 'กลาง', l: 'ใหญ่', f: 'เ
 const picHtml = (i, id) => { const p = i.photos.find(x => x.id === id); return p && `<span class="pf ${p.size || 'm'}"><button data-act="photo" data-photo="${esc(id)}" data-cap="${esc(p.cap)}">กำลังโหลดรูป…</button>${p.cap ? `<small>${esc(p.cap)}</small>` : ''}</span>`; };
 /* ข้อความ → เนื้อในช่องพิมพ์ */
 const editText = (i, t) => String(t || '').split('\n').map(l => styled(l, x => editLeaf(i, x))).join('<br>');
-const editLeaf = (i, t) => esc(t).replace(PICS, (k, id) => { const p = i.photos.find(x => x.id === id); return p ? `<img class="pi ${p.size || 'm'}" data-act="photo" data-pi="${esc(id)}"${urls[id] ? ` src="${urls[id]}"` : ''} alt="${esc(p.cap || 'รูป')}" title="${esc(p.cap || 'แตะเพื่อปรับขนาดหรือแก้รูป')}">` : k; });
+const editLeaf = (i, t) => esc(t).replace(PICS, (k, id) => { const p = i.photos.find(x => x.id === id); return p ? `<img class="pi ${p.size || 'm'}" data-act="photo" data-pi="${esc(id)}"${urls[id] ? ` src="${urls[id]}"` : ''} alt="${esc(p.cap || 'รูป')}">` : k; });
 const picFig = (i, id, edit) => { const n = i.photos.findIndex(p => p.id === id), p = i.photos[n]; return `<figure><button class="ph" data-act="photo" data-photo="${esc(p.id)}" data-cap="${esc(p.cap)}">กำลังโหลดรูป…</button>${p.cap || edit ? `<figcaption>${esc(p.cap)}${edit ? `<button class="link" data-act="photo" data-pic="${esc(p.id)}">แก้รูป</button><button class="link" data-act="delphoto" data-n="${n}">ลบ</button>` : ''}</figcaption>` : ''}</figure>`; };
 const bodyHtml = (i, q, at) => { const h = rich(bodyText(i, q), at, i); return at && h ? `<div class="rs">${h}</div>` : h; };
 
@@ -519,7 +521,7 @@ async function addPic(file, item, t) {
   try { c = await shrink(u); } catch (e) { throw new Error('เปิดไฟล์รูปนี้ไม่ได้ ลองบันทึกเป็น JPG หรือ PNG'); } finally { URL.revokeObjectURL(u); }
   const blob = await save(c), id = await holdPic(blob), i = S.items[item];
   if (!i || i.deleted) return;
-  if (blob.size > 1e6) setTimeout(() => offerSmall(item, id, c, blob.size).catch(() => {}));
+  setTimeout(() => (blob.size > 1e6 ? offerSmall(item, id, c, blob.size) : Promise.resolve(tagSize(id))).catch(() => {}));
   const here = S.edit && S.open === item ? spot(t && !t.isConnected ? lastT : t) : null;
   i.photos.push(here ? { id, cap: '', q: here.matches('.jot') ? JOT : i.qs[+here.dataset.q].id } : { id, cap: '' });
   if (here) return put(here, here.selectionStart, here.selectionEnd, tok(id)); // พิมพ์รูปลงไปเหมือนตัวอักษร Ctrl+Z จึงใช้ได้
@@ -553,9 +555,18 @@ async function openPic(id, b) {
   if (!i) return;
   const copy = whichCopy(b, id), t = document.activeElement, back = t && t.matches('.ce') ? { box: (t.closest('.qe') || t).dataset.id || JOT, at: t.selectionStart } : null, u = await photoUrl(id);
   pic = { item: i.id, id, back, copy }; const p = picOf(), cap = p.cap || '';
-  $('#modal').innerHTML = `<div class="viewer" role="dialog" aria-label="รูป"><button class="x" data-act="closemodal" aria-label="ปิด" title="ปิด (Esc)">✕</button><div class="zoom"><img src="${u}" alt="${esc(cap || 'รูปประกอบ')}" title="คลิกเพื่อขยาย"></div>
+  $('#modal').innerHTML = `<div class="viewer" role="dialog" aria-label="รูป"><button class="x" data-act="closemodal" aria-label="ปิด" title="ปิด (Esc)">✕</button><div class="zoom"><img src="${u}" alt="${esc(cap || 'รูปประกอบ')}" title="คลิกเพื่อขยาย"></div><div class="vfile"></div>
   <div class="vbar"><input class="in" id="cap" value="${esc(cap)}" placeholder="คำอธิบายรูป ไม่ใส่ก็ได้" aria-label="คำอธิบายรูป"><div class="chips">${p.q ? Object.entries(SIZES).map(([k, v]) => `<button class="chip" data-act="picsize" data-v="${k}" aria-label="ขนาดใน note: ${v}" title="ขนาดใน note" aria-pressed="${(p.size || 'm') === k}">${v}</button>`).join('') : ''}<button class="chip" data-act="retouch">ครอบ / ปิดดำ</button><button class="link" data-act="droppic">${copies(i, id) > 1 ? 'ลบรูปที่คลิก' : 'ลบรูป'}</button></div></div></div>`;
-  $('.zoom img').onclick = zoomPic; if (t) t.blur();
+  $('.zoom img').onclick = zoomPic; if (t) t.blur(); moveTags(); fileInfo();
+}
+/* ขนาดไฟล์ในหน้ารูปใหญ่ พร้อมปุ่มลดขนาดถ้าลดได้จริง ใช้กับรูปที่อยู่ใน Drive แล้วได้ด้วย */
+async function fileInfo(note = '') {
+  const me = pic, m = $('.zoom img'), n = bytes[realId(me.id)], line = h => { const d = $('.vfile'); if (d && pic === me) d.innerHTML = h; };
+  await m.decode().catch(() => {});
+  const text = `<span>ไฟล์ ${mb(n)} · ${m.naturalWidth} × ${m.naturalHeight} px${note && ' · ' + note}</span>`; line(text); me.small = null;
+  if (note || n < 2e5) return;
+  const small = await smaller(await shrink(m.src), n).catch(() => null);
+  if (small && pic === me && !ed) { me.small = small; line(text + `<button class="chip" data-act="shrinkpic">ลดขนาดไฟล์ เหลือ ${mb(small.size)}</button>`); }
 }
 /* แตะเพื่อดูขนาดจริง โดยจุดที่แตะอยู่กลางจอ แตะอีกครั้งเพื่อกลับ */
 function zoomPic(e) {
@@ -599,20 +610,45 @@ function draw(r) {
 /* เปลี่ยนไฟล์ของรูปโดยอยู่ที่เดิมใน note ไฟล์เดิมลงถังขยะหลังรูปใหม่ขึ้น Drive แล้ว */
 async function replacePic(item, was, blob) {
   const id = await holdPic(blob), i = S.items[item], old = realId(was), p = i && i.photos.find(x => x.id === old);
-  if (!p) return trashPic(id);
+  if (!p) { trashPic(id); return ''; }
   swapPic(i, old, id); renamed[old] = id; if (isNew(old)) trashPic(old); else p.old = old;
   document.querySelectorAll(`[data-pi="${old}"]`).forEach(m => { m.dataset.pi = id; m.src = urls[id]; });
   document.querySelectorAll(`[data-photo="${old}"]`).forEach(b => { b.dataset.photo = id; }); loadPhotos(); touch(i);
+  return id;
 }
 /* รูปเกิน 1 MB: ใช้ต้นฉบับไว้ก่อน แล้วถามข้างรูปว่าจะลดขนาดไหม พิมพ์ต่อได้โดยไม่ต้องตอบ */
 let picks = []; // { item, id, size, small }
-const mb = n => (n / 1e6).toFixed(1) + ' MB';
-async function offerSmall(item, id, c, size) {
+const mb = n => n < 1e5 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : (n / 1e6).toFixed(n < 1e6 ? 2 : 1) + ' MB';
+/* ไฟล์ที่เล็กลง (ด้านยาวไม่เกิน 2000) หรือ null ถ้าลดแล้วแทบไม่ต่าง */
+async function smaller(c, size) {
   const k = Math.min(1, 2000 / Math.max(c.width, c.height)), n = sheet(Math.round(c.width * k), Math.round(c.height * k)), g = n.getContext('2d');
   g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, n.width, n.height);
-  const small = await jpeg(n, .8);
-  if (small.size < size * .7) { picks.push({ item, id, size, small }); placePick(); }
+  const b = await jpeg(n, .8); return b.size < size * .7 ? b : null;
 }
+async function offerSmall(item, id, c, size) {
+  const small = await smaller(c, size);
+  if (small) { picks.push({ item, id, size, small }); placePick(); } else tagSize(id);
+}
+/* ป้ายขนาดไฟล์ลอยบนมุมรูป ไม่กินที่ข้อความ: หลังวางขึ้นมาครู่หนึ่งแล้วจางไป ส่วนตอนชี้เมาส์อยู่จนเลื่อนออก */
+const picEl = id => document.querySelector(`.note [data-pi="${id}"], .note [data-photo="${id}"]`);
+function placeTag(d, m) {
+  const r = m && m.isConnected && m.getBoundingClientRect(), box = r && $('.note') && $('.note').getBoundingClientRect(); d.hidden = !box || !r.width || r.bottom > box.bottom || r.bottom < box.top + 24 || !!$('#modal').firstChild;
+  if (!d.hidden) { d.style.left = r.left + 4 + 'px'; d.style.top = r.bottom - d.offsetHeight - 4 + 'px'; }
+}
+function newTag(text) { const d = document.createElement('div'); d.className = 'ftag'; d.textContent = text; document.body.append(d); return d; }
+function tagSize(id) {
+  const d = newTag(mb(bytes[realId(id)] || bytes[id])), go = () => placeTag(d, picEl(realId(id))); d.go = go; go();
+  setTimeout(go, 150); setTimeout(() => d.classList.add('fade'), 4000); setTimeout(() => d.remove(), 4600);
+}
+let hover = null;
+function endHover() { if (hover) hover.d.remove(); hover = null; }
+document.addEventListener('mouseover', e => {
+  const m = !byTouch && e.target.closest && e.target.closest('.note .pi, .note [data-photo]'); if (hover && hover.m === m) return;
+  endHover(); if (!m || e.buttons) return;
+  const n = bytes[m.dataset.pi || m.dataset.photo]; if (n) { hover = { m, d: newTag(mb(n)) }; hover.d.go = () => placeTag(hover.d, m); hover.d.go(); }
+});
+const moveTags = () => { if (hover && !hover.m.isConnected) endHover(); document.querySelectorAll('.ftag').forEach(d => d.go()); };
+document.addEventListener('scroll', moveTags, true); addEventListener('resize', moveTags); document.addEventListener('input', moveTags); document.addEventListener('dragstart', endHover);
 function placePick() {
   picks = picks.filter(p => p.item === S.open && S.items[p.item] && S.items[p.item].photos.some(x => x.id === realId(p.id)));
   let d = $('#pick'); if (!picks.length) { if (d) d.remove(); return; }
@@ -768,12 +804,16 @@ const ACT = {
   },
   photo(b) { openPic(b.dataset.photo || b.dataset.pic || b.dataset.pi, b).catch(e => toast(e.message === 'no drive' ? 'ต่อ Google Drive ก่อนเปิดรูป' : e.message)); },
   pickbig() { picks = []; placePick(); },
-  async picksmall() { const l = picks; picks = []; placePick(); for (const p of l) await replacePic(p.item, p.id, p.small); },
+  async picksmall() { const l = picks; picks = []; placePick(); for (const p of l) { const id = await replacePic(p.item, p.id, p.small); if (id) tagSize(id); } },
   picsize(b) { const p = picOf(); if (!p) return; p.size = b.dataset.v; touch(S.items[pic.item]); document.querySelectorAll(`.pi[data-pi="${pic.id}"], .pf:has(> [data-photo="${pic.id}"])`).forEach(m => { m.classList.remove(...Object.keys(SIZES)); m.classList.add(p.size); }); document.querySelectorAll('[data-act=picsize]').forEach(x => x.setAttribute('aria-pressed', x === b)); },
   droppic() {
     const i = S.items[pic.item], p = picOf(), c = pic.copy, f = p && c && copies(i, p.id) > 1 && fields(i).find(q => q.id === c.box);
     if (f && c.n >= 0) { const l = f.a.split(tok(p.id)); f.a = l.slice(0, c.n + 1).join(tok(p.id)) + l.slice(c.n + 1).join(tok(p.id)); touch(i); pic.changed = true; return closeModal(); } // ยังมีรูปนี้ที่อื่นใน note: ไม่แตะไฟล์
      if (p && removePic(i, p)) { pic.changed = true; closeModal(); } },
+  async shrinkpic(b) {
+    const me = pic; b.disabled = true; const id = await replacePic(me.item, me.id, me.small); if (!id || pic !== me) return;
+    me.id = id; me.changed = true; $('.zoom img').src = urls[id]; fileInfo('ลดแล้ว ไฟล์เดิมจะไปอยู่ในถังขยะของ Drive');
+  },
   retouch() { retouch().catch(e => toast(e.message)); }, savepic,
   quizthis() { S.quiz.src = 'item:' + S.open; S.sec = 'quiz'; S.id = ''; S.open = null; S.home = false; deal(); render(); },
   show() { S.quiz.show = true; repaint(); },
