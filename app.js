@@ -522,8 +522,32 @@ function render() {
     : `<section class="pane list${it ? ' split' : ''}"><div class="inner">${listHtml()}</div></section>` + (it ? `<section class="pane note${S.edit ? '' : ' read'}"><div class="inner">${S.edit ? editHtml(it) : viewHtml(it)}</div></section>` : '');
   $('#app').innerHTML = `${barHtml()}<main class="${it && S.sec !== 'quiz' ? 'has-detail' : ''}${S.home ? ' home' : ''}${S.full && S.edit && it ? ' full' : ''}${S.drawer && it ? ' drawer' : ''}">${panelHtml()}${main}${it ? '<div class="scrim" data-act="drawer"></div>' : ''}</main>`;
   $('.tplist').scrollTop = py; listAt = S.sec + ':' + S.id; if ($('.list') && listAt === was) $('.list').scrollTop = ly; // เปิด note แล้วรายการอยู่ที่เดิม
-  loadPhotos(); document.querySelectorAll('.qe textarea').forEach(grow); placePick();
+  loadPhotos(); document.querySelectorAll('.qe textarea').forEach(grow); fitHead(); placePick();
 }
+/* ชื่อเรื่องแบบย่อเมื่อเลื่อนลงไปแล้ว วัดไว้ก่อนว่าย่อแล้วเตี้ยลงเท่าไร จะได้ชดเชยไม่ให้ข้อความขยับ */
+let lost = 0;
+function fitHead() {
+  const n = $('.note'), h = n && n.querySelector('.head'); if (!h) return;
+  n.classList.remove('min'); const full = h.offsetHeight; n.classList.add('min'); lost = full - h.offsetHeight;
+  n.style.setProperty('--lost', lost + 'px'); shrinkHead();
+}
+function shrinkHead() { const n = $('.note'); if (n) n.classList.toggle('min', n.scrollTop > Math.max(lost, 8)); }
+document.addEventListener('scroll', e => { if (e.target.matches && e.target.matches('.note')) shrinkHead(); }, true); addEventListener('resize', fitHead);
+/* iOS ไม่ย่อหน้าเว็บเมื่อเปิดคีย์บอร์ด แต่เลื่อนทั้งหน้าขึ้น จึงต้องย่อแอปเองแล้วเลื่อน note ให้เห็นบรรทัดที่พิมพ์ */
+const vv = window.visualViewport;
+let kbH = 0;
+function keyboard() {
+  const h = document.documentElement, on = vv.scale < 1.05 && h.clientHeight - vv.height > 120 && !!document.activeElement.closest('#app :is(input,textarea,select,.ce)');
+  h.classList.toggle('kb', on); if (!on) { kbH = 0; return; }
+  h.style.setProperty('--kt', vv.offsetTop + 'px'); h.style.setProperty('--kh', vv.height + 'px');
+  if (vv.height !== kbH) { kbH = vv.height; seeCaret(); }
+}
+function seeCaret() {
+  const t = document.activeElement, n = $('.note'); if (!n || !t.matches('.note :is(textarea,.ce)')) return;
+  const y = t.getBoundingClientRect().top + caretTop(t), low = n.getBoundingClientRect().bottom - 48, top = noteTop() + 8;
+  if (y > low) n.scrollTop += y - low; else if (y < top) n.scrollTop -= top - y;
+}
+if (vv) { vv.addEventListener('resize', keyboard); vv.addEventListener('scroll', keyboard); }
 const regrow = () => document.querySelectorAll('.qe textarea').forEach(grow);
 /* ช่อง Q&A สูงตามข้อความ */
 function grow(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
@@ -532,6 +556,7 @@ function repaint() {
   const y = [...document.querySelectorAll('.pane')].map(p => p.scrollTop);
   render();
   document.querySelectorAll('.pane').forEach((p, n) => { p.scrollTop = y[n] || 0; });
+  shrinkHead();
 }
 
 /* ---------- เพิ่มรูป: ลง note ทันที แล้วค่อยแก้ทีหลังได้ ---------- */
