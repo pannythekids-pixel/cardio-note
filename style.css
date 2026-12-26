@@ -11,6 +11,7 @@ button{cursor:pointer;border:0;background:none;padding:0;text-align:inherit}
 #app{display:flex;flex-direction:column;height:100dvh}
 main{flex:1;min-height:0;display:flex}
 .pane{flex:1;min-width:0;overflow:auto;background:var(--card);padding:calc(env(safe-area-inset-top) + 16px) 18px 40px}
+.pane,.tplist{overscroll-behavior:contain}html,body{overscroll-behavior:none}
 .inner{max-width:720px;margin:0 auto}
 .has-detail .list{display:none}
 .head{display:flex;align-items:center;gap:10px;margin-bottom:12px;min-height:44px}
@@ -54,6 +55,14 @@ label.f .in{color:var(--ink);font-size:1rem;margin-top:4px}
 .qb{display:inline-block;font-style:normal;font-weight:600;font-size:.8125rem;border-radius:6px;padding:0 7px;margin-right:7px}
 .qe .body .in{margin:0}
 .tb{position:sticky;top:-16px;z-index:2;display:flex;gap:6px;overflow-x:auto;background:var(--card);margin:2px -4px 0;padding:8px 4px}.tb .chip{flex:none;padding:6px 10px;min-width:38px;min-height:40px;cursor:pointer;display:grid;place-items:center}
+/* จอกว้าง: ชื่อเรื่อง ปุ่ม และแถบเครื่องมือค้างอยู่บน note ข้อความเลื่อนอยู่ข้างใต้ (--hh = ความสูงของแถวชื่อเรื่องตอนแก้ไข) */
+.note{--sa:env(safe-area-inset-top,0px);--hh:max(44px,2.5rem);scroll-padding:70px 0 30px}.note .sync{white-space:nowrap}
+@media (min-width:900px) and (hover:hover),(min-width:600px) and (min-height:501px){
+ .note{scroll-padding-top:calc(var(--sa) + var(--hh) + 52px + 1.6rem)}.note.read{scroll-padding-top:calc(var(--sa) + 70px)}
+ .note .head{position:sticky;top:calc(-16px - var(--sa));z-index:3;background:var(--card);margin:calc(-10px - var(--sa)) -4px 6px;padding:calc(var(--sa) + 10px) 4px 6px}
+ .note:not(.read) .head{height:calc(var(--sa) + var(--hh) + 16px)}.note .title{height:var(--hh)}
+ .note .tb{top:calc(var(--hh) - 1px)}
+}
 ul ul,ul ol,ol ul,ol ol{margin:0!important}.txt a,.qv a,.ans a{color:var(--accent)}
 .qe{border:1px solid var(--line);border-radius:12px;padding:4px 8px 6px;margin-top:10px}.qe:focus-within{border-color:var(--sub)}.qe .in{background:none;padding:6px 10px;min-height:40px}.qe .body .in:focus,.ln .in:focus{border-color:transparent}
 .qe .hd{margin-left:-6px}.qe .bin{width:34px}.qe select.in{width:auto;margin:2px 0 2px 6px;background:var(--fill);font-size:.9375rem;min-height:36px;padding:4px 10px}
@@ -135,7 +144,7 @@ figcaption{font-size:0.9375rem;color:var(--sub);margin-top:4px;display:flex;gap:
  .inner{margin:0}.pane{padding-left:26px;padding-right:26px}#modal .inner{margin:0 auto}
  .tp:hover:not([aria-current=true]),button.twist:hover{background:var(--fill)}
  .has-detail .list{display:block}.list.split{flex:0 0 340px;border-right:1px solid var(--line)}
- .has-detail .back{display:none}.note .inner{max-width:1100px}.wideonly{display:block;white-space:nowrap}
+ .note{--sa:0px}.has-detail .back{display:none}.note .inner{max-width:1100px}.wideonly{display:block;white-space:nowrap}
  .full :is(.topics,.list,#grip){display:none}.full .note .inner{max-width:1000px;margin:0 auto}
 }
 /* คอมที่มีเมาส์: ดินสอขึ้นเฉพาะแถวที่ชี้อยู่ */
