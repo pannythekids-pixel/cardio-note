@@ -5,7 +5,8 @@ const TAGS = ['ECG', 'Echo', 'Cath', 'ยา'];
 const HEAD = 'h'; // lv ของกล่องที่เป็นหัวข้อ ไม่ใช่คำถาม
 const MARKS = ['⭐', '👍', '⛔'];
 const CONF = [{ id: 'grand', name: 'Grand round' }, { id: 'case', name: 'Interesting case' }];
-const SEC = { topic: { title: 'Topic', add: '+ เพิ่มหัวข้อ', ph: 'ชื่อหัวข้อใหม่', word: 'หัวข้อ' }, conf: { title: 'Conference', add: '+ เพิ่มประเภท', ph: 'ชื่อประเภทใหม่', word: 'ประเภท' } };
+const SEC = { topic: { title: 'Topic', add: '+ เพิ่มหัวข้อ', ph: 'ชื่อหัวข้อใหม่', word: 'หัวข้อ' }, conf: { title: 'Conference', add: '+ เพิ่มประเภท', ph: 'ชื่อประเภทใหม่', word: 'ประเภท' }, misc: { title: 'อื่นๆ', add: '+ เพิ่มหมวด', ph: 'ชื่อหมวดใหม่', word: 'หมวด' } };
+const MISC = [{ id: 'misc', name: 'จิปาถะ' }]; // note ในส่วน "อื่นๆ" เก็บ id ของหมวดไว้ใน topic เหมือนหัวข้อ
 const TOPICS_ID = 'topicslist'; // รายการหัวข้อเก็บเป็น item หนึ่งใน Drive ทุกเครื่องจึงเห็นลำดับเดียวกัน
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 /* รายการหัวข้อเก็บเรียงกันชั้นเดียว หัวข้อย่อยมี p = id ของหัวข้อหลัก */
@@ -56,7 +57,7 @@ const S = {
   sec: 'all', id: '', home: true, // หมวดที่เลือกใน panel; home = มือถือกำลังแสดง panel
   open: null, edit: false, find: '', tag: '',
   renaming: false, target: null, // กำลังแก้ชื่อจากเมนู และหัวข้อที่กำลังแก้
-  adding: '', // ช่องเพิ่มที่เปิดอยู่: 'topic', 'conf' หรือ 'sub:' + id หัวข้อหลัก
+  adding: '', // ช่องเพิ่มที่เปิดอยู่: 'topic', 'conf', 'misc' หรือ 'sub:' + id หัวข้อหลัก
   unfold: ls.get('unfold', []), // หัวข้อหลักที่กางหัวข้อย่อยอยู่ในเครื่องนี้
   width: ls.get('width', 270), zoom: ls.get('zoom', 1),
   quiz: { src: '', hide: true, order: [], at: 0, show: false },
@@ -71,13 +72,13 @@ function topicList(t) {
   if (upFrom !== t.list) { upFrom = t.list; upTo = upgrade(t.list); }
   return upTo;
 }
-const lists = () => { const t = S.items[TOPICS_ID] || {}; return { topic: topicList(t), conf: t.conf || CONF }; };
+const lists = () => { const t = S.items[TOPICS_ID] || {}; return { topic: topicList(t), conf: t.conf || CONF, misc: t.misc || MISC }; };
 const nameIn = (sec, id) => (lists()[sec].find(t => t.id === id) || {}).name || '';
 /* id ของหัวข้อหลัก หรือ '' ถ้าเป็นหัวข้อหลักเองหรือหัวข้อหลักถูกลบไปแล้ว */
 const parentOf = (id, l = lists().topic) => { const t = l.find(x => x.id === id); return t && t.p && l.some(x => x.id === t.p) ? t.p : ''; };
 const siblings = (l, p) => l.filter(t => parentOf(t.id, l) === p);
 const topicTree = () => { const l = lists().topic; return siblings(l, '').flatMap(t => [t, ...siblings(l, t.id)]); };
-const topicName = id => [nameIn('topic', parentOf(id)), nameIn('topic', id)].filter(Boolean).join(' › ');
+const topicName = id => (nameIn('misc', id) ? [SEC.misc.title, nameIn('misc', id)] : [nameIn('topic', parentOf(id)), nameIn('topic', id)]).filter(Boolean).join(' › ');
 /* เรียงพี่น้องกลุ่มเดียวกันใหม่ตาม ids โดยหัวข้ออื่นอยู่ที่เดิม */
 function reorder(sec, ids) {
   if (sec === 'pin') return saveList(sec, ids);
@@ -88,14 +89,14 @@ function reorder(sec, ids) {
 const kindId = i => ({ 'Grand round': 'grand', 'Interesting case': 'case' }[i.kind] || i.kind); // เคสรุ่นแรกเก็บเป็นชื่อ
 /* รายการนี้อยู่ในหมวดนั้นไหม */
 const within = (i, sec, id) => sec === 'topic' ? (id === 'none' ? i.type === 'note' && !topicName(i.topic) : i.topic === id || parentOf(i.topic) === id)
-  : sec === 'conf' ? i.type === 'case' && (id === 'none' ? !nameIn('conf', kindId(i)) : kindId(i) === id) : true;
+  : sec === 'misc' ? i.topic === id : sec === 'conf' ? i.type === 'case' && (id === 'none' ? !nameIn('conf', kindId(i)) : kindId(i) === id) : true;
 /* หมุดเก็บเป็น 'topic:id' หรือ 'conf:id' ใน item เดียวกับรายการหัวข้อ ทุกเครื่องจึงเห็นเหมือนกัน */
 const pins = () => ((S.items[TOPICS_ID] || {}).pins || []).filter(k => nameIn(...splitKey(k)));
 const splitKey = k => { const n = k.indexOf(':'); return [k.slice(0, n), k.slice(n + 1)]; };
 function saveList(sec, list) {
   const it = S.items[TOPICS_ID] || (S.items[TOPICS_ID] = { id: TOPICS_ID, rev: 0, type: 'topics' });
   it.list = lists().topic; it.v = TOPICS_V;
-  it[{ topic: 'list', conf: 'conf', pin: 'pins' }[sec]] = list; touch(it);
+  it[{ topic: 'list', conf: 'conf', misc: 'misc', pin: 'pins' }[sec]] = list; touch(it);
 }
 const persist = () => { ls.set('items', S.items); ls.set('dirty', S.dirty); };
 
@@ -138,7 +139,7 @@ async function sync() {
         if (id === TOPICS_ID) {
           // หัวข้อที่เพิ่มจากสองเครื่องพร้อมกัน: รวมเป็นรายการเดียว
           let more = false;
-          for (const [k, sec, base] of [['list', 'topic', TOPICS], ['conf', 'conf', CONF]]) {
+          for (const [k, sec, base] of [['list', 'topic', TOPICS], ['conf', 'conf', CONF], ['misc', 'misc', MISC]]) {
             const theirs = lists()[sec], have = new Set(theirs.map(t => t.id)), extra = (mine[k] || []).filter(t => !have.has(t.id) && !base.some(b => b.id === t.id));
             if (extra.length) { S.items[id][k] = [...theirs, ...extra]; if (k === 'list') S.items[id].v = TOPICS_V; more = true; }
           }
@@ -274,7 +275,7 @@ const picFig = (i, id, edit) => { const n = i.photos.findIndex(p => p.id === id)
 const picRow = (i, ids, edit) => `<div class="photos row">${ids.map(id => picFig(i, id, edit)).join('')}</div>`;
 const bodyHtml = (i, q) => parts(i, q).map(x => Array.isArray(x) ? picRow(i, x) : rich(x)).join('');
 
-const meta = i => [S.sec !== 'topic' ? topicName(i.topic) : i.topic !== S.id && nameIn('topic', i.topic), i.type === 'case' ? [S.sec !== 'conf' && nameIn('conf', kindId(i)), thDate(i.date)].filter(Boolean).join(' · ') : (i.tags || []).join(', '),
+const meta = i => [S.sec === 'misc' ? '' : S.sec !== 'topic' ? topicName(i.topic) : i.topic !== S.id && nameIn('topic', i.topic), i.type === 'case' ? [S.sec !== 'conf' && nameIn('conf', kindId(i)), thDate(i.date)].filter(Boolean).join(' · ') : (i.tags || []).join(', '),
   i.qs.some(isQ) && `${i.qs.filter(isQ).length} คำถาม`, i.photos.length && `${i.photos.length} รูป`].filter(Boolean).join(' · ');
 const hay = i => [i.title, topicName(i.topic), nameIn('conf', kindId(i)), i.src, i.practical, i.content, (i.tags || []).join(' '), nameIn('conf', kindId(i)), ...i.qs.map(q => q.q + ' ' + plain(q.a)), ...i.photos.map(p => p.cap)].join(' ').toLowerCase();
 
@@ -311,7 +312,7 @@ function panelHtml() {
   const section = sec => `<h3>${SEC[sec].title}<button data-act="renaming" aria-pressed="${S.renaming}">${S.renaming ? 'เสร็จ' : 'แก้ชื่อ'}</button></h3><div class="own" data-sec="${sec}">${sec === 'topic' ? siblings(L.topic, '').map(branch).join('') : L[sec].map(t => leaf(sec, t)).join('')}</div>${count(sec, 'none') ? row(sec, 'none', 'ไม่ระบุ' + SEC[sec].word, count(sec, 'none')) : ''}
   ${adder(sec, SEC[sec].ph, SEC[sec].add)}`;
   const pinned = pins().map(k => { const [sec, id] = splitKey(k); return `<div class="unit" data-v="${esc(k)}">${line(row(sec, id, nameIn(sec, id), count(sec, id), true))}</div>`; }).join('');
-  return `<aside class="topics" aria-label="เมนู"><div class="tplist">${row('all', '', 'ทั้งหมด', items.length)}${pinned && `<h3>ปักหมุด</h3><div class="own" data-sec="pin">${pinned}</div>`}${section('topic')}${section('conf')}
+  return `<aside class="topics" aria-label="เมนู"><div class="tplist">${row('all', '', 'ทั้งหมด', items.length)}${pinned && `<h3>ปักหมุด</h3><div class="own" data-sec="pin">${pinned}</div>`}${section('topic')}${section('conf')}${section('misc')}
   <h3>คำถาม</h3>${row('quiz', '', 'ทุกระดับ', qs.length)}${Object.entries(LV).map(([k, v]) => row('quiz', k, v, qs.filter(x => x.q.lv === k).length)).join('')}
   <p class="muted tiphint">ลากที่สัญลักษณ์ <i class="hd"></i> เพื่อสลับลำดับ</p></div><div class="tpfoot"><button class="sync" data-act="settings">${syncText()}</button></div></aside>
   <div id="grip" role="separator" aria-orientation="vertical" aria-label="ปรับความกว้าง panel" tabindex="0"></div>`;
@@ -338,7 +339,7 @@ function viewHtml(i) {
   <div class="own${list ? ' qlist' : ''}" data-sec="qs">` + all.filter(q => !S.mark || has(q, S.mark)).map(q => `<details class="qv unit${q.lv === HEAD ? '' : ' isq'}" data-v="${esc(q.id)}"${opened(q) ? ' open' : ''}><summary data-own><span>${q.lv === HEAD ? '' : '<i class="qb">Q</i>'}${q.q.trim() ? esc(q.q) : '<span class="muted">ยังไม่มีชื่อหัวข้อ</span>'}${LV[q.lv] && q.lv !== 'me' ? ` <span class="lv ${q.lv}">${LV[q.lv]}</span>` : ''}${q.asked ? ' <span class="muted">ถามแล้ว</span>' : ''}</span><i class="hd"></i></summary>${bodyHtml(i, q)}</details>`).join('') + '</div>' : '';
   const txt = t => t && t.trim() ? `<div class="txt">${rich(t)}</div>` : '';
   return `<div class="head"><button class="link back" data-act="back">กลับ</button><h1>${esc(i.title || 'ยังไม่มีชื่อ')}</h1><button class="link" data-act="edit">แก้ไข</button></div>
-  <p class="muted">${esc([isCase && nameIn('conf', kindId(i)), isCase && thDate(i.date), topicName(i.topic) && 'Topic: ' + topicName(i.topic), i.src && 'ที่มา: ' + i.src, ...(i.tags || [])].filter(Boolean).join(' · '))}</p>
+  <p class="muted">${esc([isCase && nameIn('conf', kindId(i)), isCase && thDate(i.date), topicName(i.topic) && (nameIn('misc', i.topic) ? '' : 'Topic: ') + topicName(i.topic), i.src && 'ที่มา: ' + i.src, ...(i.tags || [])].filter(Boolean).join(' · '))}</p>
   ${isCase ? sec('สิ่งที่จด', txt(i.content)) : qa}${sec('รูป', photosHtml(i))}${isCase ? qa : ''}
   ${i.qs.some(isQ) ? '<button class="btn pri wide" data-act="quizthis">เริ่มถามชุดนี้</button>' : ''}`;
 }
@@ -357,7 +358,7 @@ function editHtml(i) {
   return `<div class="head"><h1>${isCase ? 'จดเคส' : 'แก้ไข note'}</h1><button class="sync" data-act="settings">${syncText()}</button><button class="link" data-act="done">เสร็จ</button></div>
   ${isCase ? `<div class="chips">${lists().conf.map(k => `<button class="chip" data-act="kind" data-v="${esc(k.id)}" aria-pressed="${kindId(i) === k.id}">${esc(k.name)}</button>`).join('')}</div>` : ''}
   <label class="f">ชื่อเรื่อง<input class="in" data-k="title" value="${esc(i.title)}"></label>
-  <label class="f">Topic<select class="in" data-k="topic"><option value="">ไม่ระบุ</option>${topicTree().map(t => `<option value="${esc(t.id)}"${i.topic === t.id ? ' selected' : ''}>${parentOf(t.id) ? '\u2003' : ''}${esc(t.name)}</option>`).join('')}</select></label>
+  <label class="f">Topic<select class="in" data-k="topic"><option value="">ไม่ระบุ</option>${topicTree().map(t => `<option value="${esc(t.id)}"${i.topic === t.id ? ' selected' : ''}>${parentOf(t.id) ? '\u2003' : ''}${esc(t.name)}</option>`).join('')}<optgroup label="${SEC.misc.title}">${lists().misc.map(t => `<option value="${esc(t.id)}"${i.topic === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup></select></label>
   <label class="f">ที่มา<input class="in" data-k="src" placeholder="ผู้บรรยาย, งานประชุม หรือ guideline" value="${esc(i.src)}"></label>
   ${isCase ? `<label class="f">วันที่<input class="in" type="date" data-k="date" value="${esc(i.date)}"></label>` + toolHtml() + area('content', 'จดระหว่างฟัง (บรรทัดที่ขึ้นต้นด้วย ? คือคำถาม)', 9, '- ประเด็นสำคัญ&#10;? คำถามที่นึกได้') + '<p class="muted">ไม่ต้องใส่ชื่อ, HN หรือข้อมูลที่ระบุตัวผู้ป่วย</p><button class="btn" data-act="pull">ย้ายบรรทัด ? ไปเป็นคำถาม</button>'
     : `<label class="f">Tag</label><div class="chips">${tags.map(t => `<button class="chip" data-act="nt" data-v="${esc(t)}" aria-pressed="${i.tags.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="addtag">+ tag ใหม่</button></div><div id="tagnew"></div>${toolHtml()}${qa}`}
@@ -392,7 +393,7 @@ function quizHtml() {
   else if (!allQs().length) body = '<p class="muted">ยังไม่มีคำถาม เพิ่มได้จากหน้า Note หรือ จดเร็ว</p>';
   else body = `<p>${z.order.length ? 'ถามครบชุดนี้แล้ว' : 'ไม่มีคำถามที่ตรงกับตัวกรองนี้'}</p><div class="two"><button class="btn" data-act="reshuffle">เริ่มใหม่</button><button class="btn" data-act="clearasked">ล้างเครื่องหมาย "ถามแล้ว"</button></div>`;
   return `${MENU}<div class="head"><h1>คำถาม${S.id ? ': ' + LV[S.id] : ''}</h1></div>
-  <select class="in" id="qsrc" aria-label="ชุดคำถาม"><option value="">จากทุก note และทุกเคส</option>${grp('Topic', secOpts('topic'))}${grp('Conference', secOpts('conf'))}${grp('เฉพาะเรื่อง', have.map(i => opt('item:' + i.id, i.title || 'ยังไม่มีชื่อ')).join(''))}</select>
+  <select class="in" id="qsrc" aria-label="ชุดคำถาม"><option value="">จากทุก note และทุกเคส</option>${grp('Topic', secOpts('topic'))}${grp('Conference', secOpts('conf'))}${grp(SEC.misc.title, secOpts('misc'))}${grp('เฉพาะเรื่อง', have.map(i => opt('item:' + i.id, i.title || 'ยังไม่มีชื่อ')).join(''))}</select>
   <label class="ck"><input type="checkbox" id="qhide"${z.hide ? ' checked' : ''}> ซ่อนข้อที่ถามแล้ว</label>${body}`;
 }
 
@@ -532,7 +533,7 @@ const ACT = {
   listsave() { const v = $('#tname').value.trim(); if (!v) return toast('ใส่ชื่อก่อน'); const { sec, id } = S.target; saveList(sec, lists()[sec].map(t => t.id === id ? { ...t, name: v } : t)); closeModal(); repaint(); },
   listdel() {
     const { sec, id } = S.target, w = word(sec, id), p = sec === 'topic' ? parentOf(id) : '', subs = sec === 'topic' && !p ? siblings(lists().topic, id).length : 0;
-    if (!confirm(`ลบ${w} "${nameIn(sec, id)}"${subs ? ` และหัวข้อย่อย ${subs} หัวข้อ` : ''}? สิ่งที่จดไว้ข้างในยังอยู่ และจะย้ายไป "${p ? nameIn('topic', p) : 'ไม่ระบุ' + w}"`)) return;
+    if (!confirm(`ลบ${w} "${nameIn(sec, id)}"${subs ? ` และหัวข้อย่อย ${subs} หัวข้อ` : ''}? สิ่งที่จดไว้ข้างในยังอยู่ และจะย้ายไป "${p ? nameIn('topic', p) : 'ไม่ระบุ' + (sec === 'misc' ? SEC.topic.word : w)}"`)) return;
     if (p) live().filter(i => i.topic === id).forEach(i => { i.topic = p; touch(i); });
     saveList(sec, lists()[sec].filter(t => t.id !== id && t.p !== id));
     if (p && S.sec === sec && S.id === id) S.id = p; // หัวข้อหลักที่ถูกลบ render() พากลับไปหน้า "ทั้งหมด" เอง
@@ -548,7 +549,7 @@ const ACT = {
   new() {
     leave(); S.home = false;
     const c = S.sec === 'conf', i = { id: uid(), rev: 0, type: c ? 'case' : 'note', title: '', content: '', photos: [], qs: c ? [] : [blankQ('', HEAD)], edited: Date.now() };
-    if (S.sec === 'topic' && topicName(S.id)) i.topic = S.id;
+    if ((S.sec === 'topic' || S.sec === 'misc') && topicName(S.id)) i.topic = S.id;
     Object.assign(i, c ? { kind: S.id === 'none' ? (lists().conf[0] || {}).id || '' : S.id, date: today() } : { practical: '', tags: S.tag ? [S.tag] : [] });
     S.items[i.id] = i; S.open = i.id; S.edit = true; render();
     document.querySelector('[data-k=title]').focus();
