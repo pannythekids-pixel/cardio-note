@@ -9,6 +9,7 @@ const CONF = [{ id: 'grand', name: 'Grand round' }, { id: 'case', name: 'Interes
 const SEC = { topic: { title: 'Topic', add: '+ เพิ่มหัวข้อ', ph: 'ชื่อหัวข้อใหม่', word: 'หัวข้อ' }, conf: { title: 'Conference', add: '+ เพิ่มประเภท', ph: 'ชื่อประเภทใหม่', word: 'ประเภท' }, misc: { title: 'อื่นๆ', add: '+ เพิ่มหมวด', ph: 'ชื่อหมวดใหม่', word: 'หมวด' } };
 const MISC = [{ id: 'misc', name: 'จิปาถะ' }]; // note ในส่วน "อื่นๆ" เก็บ id ของหมวดไว้ใน topic เหมือนหัวข้อ
 const TOPICS_ID = 'topicslist'; // รายการหัวข้อเก็บเป็น item หนึ่งใน Drive ทุกเครื่องจึงเห็นลำดับเดียวกัน
+const ORDER_ID = 'noteorder'; // ลำดับ note ที่ลากไว้ แยกจากรายการหัวข้อ เก็บใน Drive เหมือนกัน
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 /* รายการหัวข้อเก็บเรียงกันชั้นเดียว หัวข้อย่อยมี p = id ของหัวข้อหลัก */
 const TOPICS = [
@@ -83,6 +84,7 @@ const topicTree = () => { const l = lists().topic; return siblings(l, '').flatMa
 const topicName = id => (nameIn('misc', id) ? [SEC.misc.title, nameIn('misc', id)] : [nameIn('topic', parentOf(id)), nameIn('topic', id)]).filter(Boolean).join(' › ');
 /* เรียงพี่น้องกลุ่มเดียวกันใหม่ตาม ids โดยหัวข้ออื่นอยู่ที่เดิม */
 function reorder(sec, ids) {
+  if (sec === 'rows') return saveOrder(ids);
   if (sec === 'pin') return saveList(sec, ids);
   if (sec === 'qs') { const i = cur(), group = new Set(ids); fold(i); const byId = new Map(i.qs.map(q => [q.id, q])); let n = 0; i.qs = i.qs.map(q => group.has(q.id) ? byId.get(ids[n++]) : q); return touch(i); }
   const l = lists()[sec], group = new Set(ids), byId = new Map(l.map(t => [t.id, t])); let n = 0;
@@ -92,6 +94,32 @@ const kindId = i => ({ 'Grand round': 'grand', 'Interesting case': 'case' }[i.ki
 /* รายการนี้อยู่ในหมวดนั้นไหม */
 const within = (i, sec, id) => sec === 'topic' ? (id === 'none' ? i.type === 'note' && !topicName(i.topic) : i.topic === id || parentOf(i.topic) === id)
   : sec === 'misc' ? i.topic === id : sec === 'conf' ? i.type === 'case' && (id === 'none' ? !nameIn('conf', kindId(i)) : kindId(i) === id) : true;
+/* ลำดับ note ของแต่ละหมวด: { 'topic:id': { t: เวลาที่ลาก, ids } } */
+const orders = () => (S.items[ORDER_ID] || {}).order || {};
+const orderOf = key => (orders()[key] || {}).ids || [];
+/* รายการที่ยังไม่เคยลากอยู่ท้าย (note) หรืออยู่บนสุด (เคสใหม่) */
+const byOrder = (l, ids, top) => { const at = new Map(ids.map((id, n) => [id, n])), n = i => at.has(i.id) ? at.get(i.id) : top ? -1 : 1e9; return [...l].sort((a, b) => n(a) - n(b)); };
+const homeKey = i => i.type === 'case' ? 'conf:' + kindId(i) : (nameIn('misc', i.topic) ? 'misc:' : 'topic:') + i.topic;
+/* เรียง l ที่เรียงแบบปกติมาแล้ว ตามที่ลากไว้ในหมวดนี้ ถ้าไม่เคยลาก ให้ note ของแต่ละหัวข้อเรียงกันเองตามที่ลากไว้ในหัวข้อนั้น */
+function arrange(l, top) {
+  const own = orderOf(S.sec + ':' + S.id);
+  if (l.some(i => own.includes(i.id))) return byOrder(l, own, top);
+  const groups = new Map();
+  l.forEach(i => { const k = homeKey(i); groups.set(k, [...(groups.get(k) || []), i]); });
+  groups.forEach((g, k) => groups.set(k, byOrder(g, orderOf(k), top)));
+  return l.map(i => groups.get(homeKey(i)).shift());
+}
+const rowsOf = all => [
+  arrange(all.filter(i => i.type === 'note').sort((a, b) => (a.title || '').localeCompare(b.title || '', 'th'))),
+  arrange(all.filter(i => i.type === 'case').sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.edited - a.edited), true)
+];
+/* ids คือแถวที่เห็นอยู่ตอนลาก แถวที่การค้นหาหรือ tag ซ่อนไว้อยู่ที่เดิม */
+function saveOrder(ids) {
+  const key = S.sec + ':' + S.id, group = new Set(ids), now = rowsOf(live().filter(i => within(i, S.sec, S.id))).flat().map(i => i.id); let n = 0;
+  const it = S.items[ORDER_ID] || (S.items[ORDER_ID] = { id: ORDER_ID, rev: 0, type: 'topics' });
+  it.order = { ...it.order, [key]: { t: Date.now(), ids: [...now.map(id => group.has(id) ? ids[n++] : id), ...orderOf(key).filter(id => !S.items[id])] } };
+  touch(it);
+}
 /* หมุดเก็บเป็น 'topic:id' หรือ 'conf:id' ใน item เดียวกับรายการหัวข้อ ทุกเครื่องจึงเห็นเหมือนกัน */
 const pins = () => ((S.items[TOPICS_ID] || {}).pins || []).filter(k => nameIn(...splitKey(k)));
 const splitKey = k => { const n = k.indexOf(':'); return [k.slice(0, n), k.slice(n + 1)]; };
@@ -150,6 +178,12 @@ async function sync() {
           const kept = r.item.pins || [], extra = (mine.pins || []).filter(k => !kept.includes(k));
           if (extra.length) { S.items[id].pins = [...kept, ...extra]; more = true; }
           if (more) S.dirty[id] = 1;
+        } else if (id === ORDER_ID) {
+          // ลากจากสองเครื่องพร้อมกัน: แต่ละหมวดใช้ลำดับที่ลากทีหลัง
+          const both = { ...r.item.order };
+          let more = false;
+          for (const [k, o] of Object.entries(mine.order || {})) if (!both[k] || both[k].t < o.t) { both[k] = o; more = true; }
+          S.items[id].order = both; if (more) S.dirty[id] = 1;
         } else if (!mine.deleted) {
           const copy = { ...mine, id: uid(), rev: 0, title: (mine.title || '') + ' (ฉบับจากเครื่องนี้)' };
           S.items[copy.id] = copy; S.dirty[copy.id] = 1;
@@ -347,10 +381,11 @@ const hay = i => [i.title, topicName(i.topic), nameIn('conf', kindId(i)), i.src,
 function rowsHtml() {
   const words = S.find.toLowerCase().split(/\s+/).filter(Boolean);
   const all = live().filter(i => within(i, S.sec, S.id) && (!S.tag || (i.tags || []).includes(S.tag)) && words.every(w => hay(i).includes(w)));
-  const row = i => `<button class="item" data-act="open" data-id="${i.id}" aria-current="${S.open === i.id}"><b>${esc(i.title || 'ยังไม่มีชื่อ')}</b><span>${esc(meta(i))}</span></button>`;
-  const notes = all.filter(i => i.type === 'note').sort((a, b) => (a.title || '').localeCompare(b.title || '', 'th'));
-  const cases = all.filter(i => i.type === 'case').sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.edited - a.edited);
-  if (all.length) return notes.map(row).join('') + (cases.length && S.sec !== 'conf' ? '<h2>จาก Conference</h2>' : '') + cases.map(row).join('');
+  const can = SEC[S.sec] && S.id !== 'none'; // "ทั้งหมด" กับ "ไม่ระบุ" รวมหลายหมวด จึงไม่มีลำดับของตัวเอง
+  const row = i => { const b = `<button class="item" data-act="open" data-id="${i.id}"${can ? ' data-own' : ''} aria-current="${S.open === i.id}"><b>${esc(i.title || 'ยังไม่มีชื่อ')}</b><span>${esc(meta(i))}</span></button>`; return can ? `<div class="unit row" data-v="${i.id}">${b}<i class="hd"></i></div>` : b; };
+  const list = l => can && l.length ? `<div class="own" data-sec="rows">${l.map(row).join('')}</div>` : l.map(row).join('');
+  const [notes, cases] = rowsOf(all);
+  if (all.length) return list(notes) + (cases.length && S.sec !== 'conf' ? '<h2>จาก Conference</h2>' : '') + list(cases);
   if (words.length || S.tag) return '<p class="muted">ไม่พบรายการที่ตรงกัน</p>';
   return `<p class="muted">${S.sec === 'conf' ? 'ยังไม่มีเคส กด "+ จดใหม่" เพื่อเริ่มจด' : 'ยังไม่มี note กด "+ เพิ่ม" เพื่อเขียนเรื่องแรก'}</p>`;
 }
@@ -864,7 +899,7 @@ function endDrag(save) {
   drag = null; skipClick = true; setTimeout(() => { skipClick = false; }, 50);
   slot.replaceWith(el); el.classList.remove('drag'); document.documentElement.classList.remove('dragging');
   if (save) { const ids = [...box.children].map(b => b.dataset.v); if (ids.some((v, n) => v !== was[n])) reorder(box.dataset.sec, ids); }
-  repaint();
+  if (box.dataset.sec === 'rows') $('#rows').innerHTML = rowsHtml(); else repaint(); // note ที่กำลังแก้อยู่ข้างๆ ไม่ต้องวาดใหม่
 }
 document.addEventListener('pointerdown', e => {
   const el = e.target.closest('.hd, [data-own]');
