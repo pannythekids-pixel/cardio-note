@@ -184,6 +184,7 @@ function paintSync() { document.querySelectorAll('.sync').forEach(b => { b.textC
 /* ---------- รูป ---------- */
 const urls = {};
 /* รูปที่เพิ่งเพิ่มใช้ id ชั่วคราวและไฟล์อยู่ในเครื่องนี้ จนกว่า sync จะส่งขึ้น Drive ได้ ปิดแอปหรือเน็ตหลุดกลางทางก็ส่งต่อได้ */
+const realId = id => { while (renamed[id]) id = renamed[id]; return id; };
 const isNew = id => id.startsWith('new-'), waiting = {}, renamed = {}; // renamed: id ชั่วคราว → id จริง สำหรับรูปที่ Ctrl+Z เรียกกลับมา
 const picKey = id => location.origin + '/cn-photo/' + id;
 const picStore = async () => 'caches' in window ? caches.open('cn-photos') : null;
@@ -465,7 +466,7 @@ function render() {
     : `<section class="pane list${it ? ' split' : ''}"><div class="inner">${listHtml()}</div></section>` + (it ? `<section class="pane note${S.edit ? '' : ' read'}"><div class="inner">${S.edit ? editHtml(it) : viewHtml(it)}</div></section>` : '');
   $('#app').innerHTML = `${barHtml()}<main class="${it && S.sec !== 'quiz' ? 'has-detail' : ''}${S.home ? ' home' : ''}${S.full && S.edit && it ? ' full' : ''}">${panelHtml()}${main}</main>`;
   $('.tplist').scrollTop = py;
-  loadPhotos(); document.querySelectorAll('.qe textarea').forEach(grow);
+  loadPhotos(); document.querySelectorAll('.qe textarea').forEach(grow); placePick();
 }
 const regrow = () => document.querySelectorAll('.qe textarea').forEach(grow);
 /* ช่อง Q&A สูงตามข้อความ */
@@ -500,8 +501,9 @@ function addPics(files, t) {
 async function addPic(file, item, t) {
   const u = URL.createObjectURL(file); let c;
   try { c = await shrink(u); } catch (e) { throw new Error('เปิดไฟล์รูปนี้ไม่ได้ ลองบันทึกเป็น JPG หรือ PNG'); } finally { URL.revokeObjectURL(u); }
-  const id = await holdPic(await save(c)), i = S.items[item];
+  const blob = await save(c), id = await holdPic(blob), i = S.items[item];
   if (!i || i.deleted) return;
+  if (blob.size > 1e6) setTimeout(() => offerSmall(item, id, c, blob.size).catch(() => {}));
   const here = S.edit && S.open === item ? spot(t && !t.isConnected ? lastT : t) : null;
   i.photos.push(here ? { id, cap: '', q: i.qs[+here.dataset.q].id } : { id, cap: '' });
   if (here) return put(here, here.selectionStart, here.selectionEnd, tok(id)); // พิมพ์รูปลงไปเหมือนตัวอักษร Ctrl+Z จึงใช้ได้
@@ -527,11 +529,11 @@ const picOf = () => { const i = pic && S.items[pic.item]; return i && i.photos.f
 async function openPic(id) {
   const has = i => i && i.photos && i.photos.some(p => p.id === id), i = has(cur()) ? cur() : live().find(has);
   if (!i) return;
-  const u = await photoUrl(id); pic = { item: i.id, id }; const cap = picOf().cap || '';
-  $('#modal').innerHTML = `<div class="inner viewer"><div class="head"><button class="link" data-act="closemodal">ปิด</button><h1>รูป</h1><button class="btn" data-act="retouch">ครอบ / ปิดดำ</button></div>
-  <label class="f">คำอธิบายรูป<input class="in" id="cap" value="${esc(cap)}" placeholder="ไม่ใส่ก็ได้"></label>
-  <div class="chips">${picOf().q ? '<span class="muted">ขนาดใน note</span>' + Object.entries(SIZES).map(([k, v]) => `<button class="chip" data-act="picsize" data-v="${k}" aria-pressed="${(picOf().size || 'm') === k}">${v}</button>`).join('') : ''}<button class="link" data-act="droppic">ลบรูป</button></div><div class="zoom"><img src="${u}" alt="${esc(cap || 'รูปประกอบ')}" title="แตะเพื่อขยาย"></div></div>`;
-  $('.zoom img').onclick = zoomPic;
+  const t = document.activeElement, back = t && t.matches('.ce') ? { box: t.closest('.qe').dataset.id, at: t.selectionStart } : null, u = await photoUrl(id);
+  pic = { item: i.id, id, back }; const p = picOf(), cap = p.cap || '';
+  $('#modal').innerHTML = `<div class="viewer" role="dialog" aria-label="รูป"><button class="x" data-act="closemodal" aria-label="ปิด" title="ปิด (Esc)">✕</button><div class="zoom"><img src="${u}" alt="${esc(cap || 'รูปประกอบ')}" title="คลิกเพื่อขยาย"></div>
+  <div class="vbar"><input class="in" id="cap" value="${esc(cap)}" placeholder="คำอธิบายรูป ไม่ใส่ก็ได้" aria-label="คำอธิบายรูป"><div class="chips">${p.q ? Object.entries(SIZES).map(([k, v]) => `<button class="chip" data-act="picsize" data-v="${k}" aria-label="ขนาดใน note: ${v}" title="ขนาดใน note" aria-pressed="${(p.size || 'm') === k}">${v}</button>`).join('') : ''}<button class="chip" data-act="retouch">ครอบ / ปิดดำ</button><button class="link" data-act="droppic">ลบรูป</button></div></div></div>`;
+  $('.zoom img').onclick = zoomPic; if (t) t.blur();
 }
 /* แตะเพื่อดูขนาดจริง โดยจุดที่แตะอยู่กลางจอ แตะอีกครั้งเพื่อกลับ */
 function zoomPic(e) {
@@ -542,7 +544,7 @@ function zoomPic(e) {
 async function retouch() {
   const c = await shrink(await photoUrl(pic.id));
   ed = { base: c, undo: [], mode: 'crop' };
-  $('#modal').innerHTML = `<div class="inner"><div class="head"><button class="link" data-act="closemodal">ยกเลิก</button><h1>แก้รูป</h1></div><canvas id="cv" aria-label="รูปที่กำลังแก้"></canvas>
+  $('#modal').innerHTML = `<div class="viewer" role="dialog" aria-label="แก้รูป"><div class="head"><button class="link" data-act="closemodal">ยกเลิก</button><h1>แก้รูป</h1></div><canvas id="cv" aria-label="รูปที่กำลังแก้"></canvas>
   <div class="chips"><button class="chip" data-act="mode" data-v="crop" aria-pressed="true">ครอบ</button><button class="chip" data-act="mode" data-v="mask" aria-pressed="false">ปิดดำ</button><button class="chip" data-act="undo">ย้อนกลับ</button></div>
   <p class="muted" id="hint">ลากกรอบส่วนที่ต้องการเก็บ</p>
   <button class="btn pri wide" id="up" data-act="savepic" disabled>บันทึก</button></div>`;
@@ -572,15 +574,57 @@ function draw(r) {
   const g = cv.getContext('2d'); g.drawImage(ed.base, 0, 0);
   if (r) { g.lineWidth = Math.max(2, cv.width / 300); g.strokeStyle = '#ff4d74'; if (ed.mode === 'mask') { g.fillStyle = '#000'; g.fillRect(...r); } g.strokeRect(...r); }
 }
+/* เปลี่ยนไฟล์ของรูปโดยอยู่ที่เดิมใน note ไฟล์เดิมลงถังขยะหลังรูปใหม่ขึ้น Drive แล้ว */
+async function replacePic(item, was, blob) {
+  const id = await holdPic(blob), i = S.items[item], old = realId(was), p = i && i.photos.find(x => x.id === old);
+  if (!p) return trashPic(id);
+  swapPic(i, old, id); renamed[old] = id; if (isNew(old)) trashPic(old); else p.old = old;
+  document.querySelectorAll(`[data-pi="${old}"]`).forEach(m => { m.dataset.pi = id; m.src = urls[id]; });
+  document.querySelectorAll(`[data-photo="${old}"]`).forEach(b => { b.dataset.photo = id; }); loadPhotos(); touch(i);
+}
+/* รูปเกิน 1 MB: ใช้ต้นฉบับไว้ก่อน แล้วถามข้างรูปว่าจะลดขนาดไหม พิมพ์ต่อได้โดยไม่ต้องตอบ */
+let picks = []; // { item, id, size, small }
+const mb = n => (n / 1e6).toFixed(1) + ' MB';
+async function offerSmall(item, id, c, size) {
+  const k = Math.min(1, 2000 / Math.max(c.width, c.height)), n = sheet(Math.round(c.width * k), Math.round(c.height * k)), g = n.getContext('2d');
+  g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, n.width, n.height);
+  const small = await jpeg(n, .8);
+  if (small.size < size * .7) { picks.push({ item, id, size, small }); placePick(); }
+}
+function placePick() {
+  picks = picks.filter(p => p.item === S.open && S.items[p.item] && S.items[p.item].photos.some(x => x.id === realId(p.id)));
+  let d = $('#pick'); if (!picks.length) { if (d) d.remove(); return; }
+  const id = realId(picks.at(-1).id), m = document.querySelector(`.note [data-pi="${id}"], .note [data-photo="${id}"]`), sum = f => mb(picks.reduce((n, p) => n + f(p), 0));
+  if (!d) { d = document.createElement('div'); d.id = 'pick'; d.setAttribute('role', 'status'); document.body.append(d); }
+  const html = `<span>${picks.length > 1 ? picks.length + ' รูป รวม' : 'รูปนี้'} ${sum(p => p.size)}</span><button class="chip" data-act="pickbig">Original</button><button class="chip" data-act="picksmall">ลดขนาด เหลือ ${sum(p => p.small.size)}</button>`;
+  if (d.dataset.html !== html) { d.innerHTML = html; d.dataset.html = html; }
+  const r = m && m.getBoundingClientRect(), box = $('.note').getBoundingClientRect(); d.hidden = !r || r.bottom < box.top + 60 || r.top > innerHeight - 60 || !!$('#modal').firstChild;
+  if (!d.hidden) { d.style.left = Math.max(8, Math.min(r.left, innerWidth - d.offsetWidth - 8)) + 'px'; d.style.top = Math.min(r.bottom + 6, innerHeight - d.offsetHeight - 8) + 'px'; }
+}
+document.addEventListener('scroll', () => { if (picks.length) placePick(); }, true); addEventListener('resize', () => { if (picks.length) placePick(); });
+document.addEventListener('load', e => { if (picks.length && e.target.nodeName === 'IMG') placePick(); }, true);
 async function savepic() {
   ed.saving = true; $('#up').disabled = true;
   try {
-    const id = await holdPic(await save(ed.base)), i = S.items[pic.item], p = picOf(), old = pic.id;
-    if (p) { swapPic(i, old, id); if (isNew(old)) trashPic(old); else p.old = old; touch(i); } // ไฟล์เดิมลงถังขยะหลังรูปใหม่ขึ้น Drive แล้ว
+    await replacePic(pic.item, pic.id, await save(ed.base)); pic.changed = true;
     closeModal();
   } catch (e) { if (ed) { ed.saving = false; $('#up').disabled = false; } toast(e.message); }
 }
-function closeModal() { const was = pic; $('#modal').innerHTML = ''; ed = pic = null; if (was) repaint(); }
+function closeModal() {
+  const was = pic; $('#modal').innerHTML = ''; ed = pic = null; if (!was) return;
+  if (was.changed) repaint(); else placePick();
+  const t = was.back && S.edit && [...document.querySelectorAll('.qe')].find(x => x.dataset.id === was.back.box), c = t && t.querySelector('.ce');
+  if (c) { c.focus({ preventScroll: true }); const p = Math.min(was.back.at, c.value.length); c.setSelectionRange(p, p); } // กลับไปพิมพ์ต่อที่เดิม
+}
+/* ปิดรูปด้วย Esc, คลิกข้างนอก หรือปัดลงบนมือถือ (ถ้าครอบไว้แล้วยังไม่บันทึก ต้องกดยกเลิกเอง) */
+const viewing = () => $('.viewer') && !(ed && (ed.undo.length || ed.saving));
+let pressed = null, swipe = null, byTouch = false;
+document.addEventListener('pointerdown', e => { pressed = e.target; byTouch = e.pointerType === 'touch'; }, true);
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && pressed === e.target && viewing()) closeModal(); });
+document.addEventListener('mousedown', e => { if (byTouch && e.target.matches('.pi')) e.preventDefault(); }); // แตะรูปบนมือถือไม่ต้องเปิดคีย์บอร์ด
+$('#modal').addEventListener('touchstart', e => { swipe = e.touches.length === 1 && !ed && viewing() && e.target.closest('.zoom:not(.big)') && (!window.visualViewport || visualViewport.scale < 1.05) ? { x: e.touches[0].clientX, y: e.touches[0].clientY, d: 0 } : null; }, { passive: true });
+$('#modal').addEventListener('touchmove', e => { if (!swipe) return; if (e.touches.length > 1) { swipe = null; $('.viewer').style.transform = ''; return; } const t = e.touches[0], d = t.clientY - swipe.y; swipe.d = Math.abs(d) > Math.abs(t.clientX - swipe.x) ? d : 0; $('.viewer').style.transform = `translateY(${swipe.d}px)`; }, { passive: true });
+for (const k of ['touchend', 'touchcancel']) $('#modal').addEventListener(k, () => { if (!swipe) return; const go = k === 'touchend' && Math.abs(swipe.d) > 80; swipe = null; if (go) closeModal(); else if ($('.viewer')) $('.viewer').style.transform = ''; });
 
 /* ---------- ตั้งค่า ---------- */
 function settings() {
@@ -701,8 +745,10 @@ const ACT = {
     if (removePic(cur(), cur().photos[+b.dataset.n])) repaint();
   },
   photo(b) { openPic(b.dataset.photo || b.dataset.pic || b.dataset.pi).catch(e => toast(e.message === 'no drive' ? 'ต่อ Google Drive ก่อนเปิดรูป' : e.message)); },
-  picsize(b) { const p = picOf(); if (!p) return; p.size = b.dataset.v; touch(S.items[pic.item]); document.querySelectorAll('[data-act=picsize]').forEach(x => x.setAttribute('aria-pressed', x === b)); },
-  droppic() { const i = S.items[pic.item], p = picOf(); if (p && removePic(i, p)) closeModal(); },
+  pickbig() { picks = []; placePick(); },
+  async picksmall() { const l = picks; picks = []; placePick(); for (const p of l) await replacePic(p.item, p.id, p.small); },
+  picsize(b) { const p = picOf(); if (!p) return; p.size = b.dataset.v; touch(S.items[pic.item]); document.querySelectorAll(`.pi[data-pi="${pic.id}"], .pf:has(> [data-photo="${pic.id}"])`).forEach(m => { m.classList.remove(...Object.keys(SIZES)); m.classList.add(p.size); }); document.querySelectorAll('[data-act=picsize]').forEach(x => x.setAttribute('aria-pressed', x === b)); },
+  droppic() { const i = S.items[pic.item], p = picOf(); if (p && removePic(i, p)) { pic.changed = true; closeModal(); } },
   retouch() { retouch().catch(e => toast(e.message)); }, savepic,
   quizthis() { S.quiz.src = 'item:' + S.open; S.sec = 'quiz'; S.id = ''; S.open = null; S.home = false; deal(); render(); },
   show() { S.quiz.show = true; repaint(); },
@@ -801,7 +847,7 @@ document.addEventListener('click', e => { if (skipClick) return;
 document.addEventListener('input', e => {
   const t = e.target; if (t.matches('.ce')) t.fresh();
   if (t.id === 'find') { S.find = t.value; $('#rows').innerHTML = rowsHtml(); return; }
-  if (t.id === 'cap') { const p = picOf(); if (p) { p.cap = t.value.trim(); touch(S.items[pic.item]); } return; }
+  if (t.id === 'cap') { const p = picOf(); if (p) { p.cap = t.value.trim(); pic.changed = true; touch(S.items[pic.item]); } return; }
   if (!S.edit || !t.dataset.k) return;
   const i = cur();
   if (t.dataset.q !== undefined) i.qs[+t.dataset.q][t.dataset.k] = t.value; else i[t.dataset.k] = t.value;
@@ -840,7 +886,7 @@ const FIELD = '.qe textarea, .ce, textarea[data-k=content]', isBody = t => t.mat
 /* ช่องเนื้อหาของกล่องที่เคอร์เซอร์อยู่ ซึ่งวางรูปได้ */
 function spot(t) { const c = t && t.isConnected && t.closest && t.closest('.qe'); return c ? c.querySelector('.ce') : null; }
 /* ช่องพิมพ์ที่มีรูปปนกับตัวอักษรได้ ใช้จากโค้ดอื่นเหมือน textarea: value, selectionStart, setSelectionRange นับตำแหน่งตามต้นฉบับที่มี {{id}} */
-const NODEVAL = n => n.nodeType === 3 ? n.data.replace(/\u00a0/g, ' ') : n.nodeName === 'BR' ? '\n' : n.nodeName === 'IMG' ? (n.dataset.pi ? tok(renamed[n.dataset.pi] || n.dataset.pi) : '') : null;
+const NODEVAL = n => n.nodeType === 3 ? n.data.replace(/\u00a0/g, ' ') : n.nodeName === 'BR' ? '\n' : n.nodeName === 'IMG' ? (n.dataset.pi ? tok(realId(n.dataset.pi)) : '') : null;
 function domText(root) {
   let out = '';
   for (const n of root.childNodes) { const v = NODEVAL(n); if (v !== null) out += v; else { if (/^(DIV|P)$/.test(n.nodeName) && out && !out.endsWith('\n')) out += '\n'; out += domText(n); } }
@@ -937,7 +983,7 @@ function format(t, what) {
   if (a === b) { const p = Math.max(from, a + now[0].length - old[0].length); t.setSelectionRange(p, p); } else t.setSelectionRange(from, end);
 }
 document.addEventListener('focusin', e => { if (e.target.matches(FIELD)) lastT = e.target; });
-document.addEventListener('mousedown', e => { if (e.target.closest('.tb')) e.preventDefault(); }); // กดปุ่มแล้วเคอร์เซอร์อยู่ที่เดิม
+document.addEventListener('mousedown', e => { if (e.target.closest('.tb, #pick')) e.preventDefault(); }); // กดปุ่มแล้วเคอร์เซอร์อยู่ที่เดิม
 /* กล่อง: Enter ที่บรรทัดแรกไปที่เนื้อหา, Ctrl/⌘+Enter ขึ้นกล่องใหม่แบบเดียวกัน, วางข้อความหลายบรรทัดในหัวข้อที่ว่างจะแยกให้เอง */
 document.addEventListener('keydown', e => {
   const t = e.target;
@@ -1010,7 +1056,7 @@ document.addEventListener('click', e => {
   t.focus({ preventScroll: true }); t.setSelectionRange(p, p);
   if (t.matches('textarea, .ce')) $('.note').scrollTop += t.getBoundingClientRect().top + caretTop(t) + 12 - y; // บรรทัดที่คลิกอยู่ที่เดิมบนจอ
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.edit && !e.isComposing && e.target.closest('.note') && !$('#modal').firstChild) ACT.done(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.isComposing && viewing()) return closeModal(); if (e.key === 'Escape' && S.edit && !e.isComposing && e.target.closest('.note') && !$('#modal').firstChild) ACT.done(); });
 document.addEventListener('toggle', e => { // จำข้อที่เปิดปิดไว้ การวาดหน้าใหม่จึงไม่เปลี่ยนสิ่งที่กำลังอ่าน
   if (e.target.matches('.meta')) S.meta = e.target.open;
   if (e.target.matches('.qv')) S.flip[e.target.open === (S.qview === 'full') ? 'delete' : 'add'](e.target.dataset.v);
