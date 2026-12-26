@@ -281,7 +281,7 @@ function editHtml(i) {
   ${isCase ? `<label class="f">วันที่<input class="in" type="date" data-k="date" value="${esc(i.date)}"></label>` + area('content', 'จดระหว่างฟัง (บรรทัดที่ขึ้นต้นด้วย ? คือคำถาม)', 9, '- ประเด็นสำคัญ&#10;? คำถามที่นึกได้') + '<p class="muted">ไม่ต้องใส่ชื่อ, HN หรือข้อมูลที่ระบุตัวผู้ป่วย</p><button class="btn" data-act="pull">ย้ายบรรทัด ? ไปเป็นคำถาม</button>'
     : `<label class="f">Tag</label><div class="chips">${tags.map(t => `<button class="chip" data-act="nt" data-v="${esc(t)}" aria-pressed="${i.tags.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="addtag">+ tag ใหม่</button></div><div id="tagnew"></div>`
     + area('practical', 'ใช้จริง (practical point)', 5, '- ขึ้นต้นด้วยขีดเพื่อทำเป็นข้อ') + area('content', 'เนื้อหา', 8, '')}
-  <h2>รูป</h2>${photosHtml(i, true)}<label class="btn" style="display:inline-block;margin-top:10px;cursor:pointer">+ เพิ่มรูป<input id="file" type="file" accept="image/*" hidden></label>
+  <h2>รูป</h2>${photosHtml(i, true)}<label class="btn" style="display:inline-block;margin-top:10px;cursor:pointer">+ เพิ่มรูป<input id="file" type="file" accept="image/*" hidden></label> <span class="muted">หรือวางรูปที่คัดลอกมาด้วย Ctrl+V / ⌘V</span>
   <h2>คำถาม</h2><div id="qs">${i.qs.map(qeHtml).join('')}</div><button class="btn wide" data-act="addq">+ เพิ่มคำถาม</button>
   <p style="margin-top:32px"><button class="link" data-act="del">ลบ${isCase ? 'เคส' : ' note '}นี้</button></p>`;
 }
@@ -575,6 +575,16 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => {
   if (e.target.id !== 'tagin' || e.key !== 'Enter' || e.isComposing) return;
   const v = e.target.value.trim(); if (v && !cur().tags.includes(v)) { cur().tags.push(v); touch(cur()); } repaint();
+});
+/* วางรูปจากคลิปบอร์ดได้ทุกที่ในหน้า note หรือเคสที่เปิดอยู่ ถ้ามีข้อความมาด้วย (เช่นจาก Word) ช่องพิมพ์จะได้ข้อความตามปกติ */
+document.addEventListener('paste', e => {
+  const d = e.clipboardData, f = d && [...d.files].find(x => x.type.startsWith('image/'));
+  if (!f || (e.target.matches && e.target.matches('input, textarea') && d.getData('text/plain').trim())) return;
+  e.preventDefault();
+  if (ed) return toast('บันทึกหรือยกเลิกรูปนี้ก่อน แล้วค่อยวางรูปถัดไป');
+  if ($('#modal').firstChild) return;
+  if (!S.open) return toast('เปิด note ที่จะใส่รูปก่อน แล้วค่อยวาง');
+  openPhoto(f);
 });
 addEventListener('online', sync);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
