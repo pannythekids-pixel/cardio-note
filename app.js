@@ -224,7 +224,7 @@ const headName = () => S.sec === 'all' ? 'ทั้งหมด' : S.id === 'non
 const MENU = '<button class="link tomenu" data-act="home">‹ เมนู</button>';
 function panelHtml() {
   const items = live(), qs = allQs(), L = lists();
-  const row = (sec, id, name, n, own) => `<button class="tp" data-act="go" data-sec="${sec}" data-v="${esc(id)}"${own ? ' data-own' : ''} aria-current="${S.sec === sec && S.id === id}"><span>${esc(name)}</span><small>${n || ''}</small></button>`;
+  const row = (sec, id, name, n, own) => `<button class="tp" data-act="go" data-sec="${sec}" data-v="${esc(id)}"${own ? ' data-own' : ''} aria-current="${S.sec === sec && S.id === id}"><span>${esc(name)}</span><small>${n || ''}</small>${own ? '<i class="hd"></i>' : ''}</button>`;
   const inTopic = {}, up = Object.fromEntries(L.topic.map(t => [t.id, parentOf(t.id, L.topic)]));
   items.forEach(i => { for (const id of [i.topic, up[i.topic]]) if (id) inTopic[id] = (inTopic[id] || 0) + 1; });
   const count = (sec, id) => sec === 'topic' && id !== 'none' ? inTopic[id] : items.filter(i => within(i, sec, id)).length;
@@ -241,7 +241,7 @@ function panelHtml() {
   return `<aside class="topics" aria-label="เมนู"><div class="tphead"><b>Cardio Note</b><button data-act="zoom" data-v="-1" aria-label="ลดขนาดอักษร">−</button><span aria-live="polite">${Math.round(S.zoom * 100)}%</span><button data-act="zoom" data-v="1" aria-label="เพิ่มขนาดอักษร">+</button></div>
   <div class="tplist">${row('all', '', 'ทั้งหมด', items.length)}${pinned && `<h3>ปักหมุด</h3><div class="own" data-sec="pin">${pinned}</div>`}${section('topic')}${section('conf')}
   <h3>คำถาม</h3>${row('quiz', '', 'ทุกระดับ', qs.length)}${Object.entries(LV).map(([k, v]) => row('quiz', k, v, qs.filter(x => x.q.lv === k).length)).join('')}
-  <p class="muted tiphint">กดค้างที่หัวข้อแล้วลากเพื่อสลับลำดับ</p></div><div class="tpfoot"><button class="sync" data-act="settings">${syncText()}</button></div></aside>
+  <p class="muted tiphint">ลากที่สัญลักษณ์ <i class="hd"></i> เพื่อสลับลำดับ</p></div><div class="tpfoot"><button class="sync" data-act="settings">${syncText()}</button></div></aside>
   <div id="grip" role="separator" aria-orientation="vertical" aria-label="ปรับความกว้าง panel" tabindex="0"></div>`;
 }
 function listHtml() {
@@ -512,6 +512,7 @@ document.addEventListener('pointerdown', e => {
   if (!el || e.button) return;
   const unit = el.closest('.unit');
   hold = { el: unit, was: [...unit.parentNode.children].map(c => c.dataset.v), x: e.clientX, y: e.clientY, id: e.pointerId, t: setTimeout(startDrag, 350) };
+  if (e.target.matches('.hd')) startDrag(); // จับที่จุดแล้วลากได้ทันที
 });
 document.addEventListener('pointermove', e => {
   const g = $('#grip.on');
