@@ -225,7 +225,8 @@ const headName = () => S.sec === 'all' ? 'ทั้งหมด' : S.id === 'non
 const MENU = '<button class="link tomenu" data-act="home">‹ เมนู</button>';
 const isDark = () => document.documentElement.dataset.theme === 'dark';
 const themeLabel = () => isDark() ? 'เปลี่ยนเป็นธีมสว่าง' : 'เปลี่ยนเป็นธีมมืด';
-const barHtml = () => `<header class="bar${S.home ? '' : ' away'}"><b>Cardio Note</b><button class="sun" data-act="theme" aria-label="${themeLabel()}"></button><button data-act="zoom" data-v="-1" aria-label="ลดขนาดอักษร">A−</button><button class="up" data-act="zoom" data-v="1" aria-label="เพิ่มขนาดอักษร">A+</button></header>`;
+const LOGO = '<svg class="logo" viewBox="-37 -46 74 92" aria-hidden="true"><rect x="-37" y="-46" width="74" height="92" rx="10"/><path d="M-22-46V46" stroke="#fff" stroke-width="5"/><path d="M0 42C-14 30-48 8-48-17C-48-33-36-44-22-44C-12-44-4-39 0-31C4-39 12-44 22-44C36-44 48-33 48-17C48 8 14 30 0 42Z" transform="translate(8 2) scale(.46)" fill="#fff"/></svg>'; // สมุดหัวใจจาก icon ของแอป
+const barHtml = () => `<header class="bar${S.home ? '' : ' away'}">${LOGO}<b>Pan Cardio Note</b><button class="sun" data-act="theme" aria-label="${themeLabel()}"></button><button data-act="zoom" data-v="-1" aria-label="ลดขนาดอักษร">A−</button><button class="up" data-act="zoom" data-v="1" aria-label="เพิ่มขนาดอักษร">A+</button></header>`;
 function panelHtml() {
   const items = live(), qs = allQs(), L = lists();
   const row = (sec, id, name, n, own) => `<button class="tp" data-act="go" data-sec="${sec}" data-v="${esc(id)}"${own ? ' data-own' : ''} aria-current="${S.sec === sec && S.id === id}"><span>${esc(name)}</span><small>${n || ''}</small></button>`;
