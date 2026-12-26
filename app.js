@@ -2,7 +2,8 @@
 const $ = s => document.querySelector(s);
 const LV = { me: 'ทบทวนเอง', st: 'นศพ.', re: 'Resident', fe: 'Fellow' };
 const TAGS = ['ECG', 'Echo', 'Cath', 'ยา'];
-const HEAD = 'h'; // lv ของกล่องที่เป็นหัวข้อ ไม่ใช่คำถาม
+const HEAD = 'h', PART = 's'; // lv ของกล่องหัวข้อ และเส้นแบ่งส่วน นอกนั้นเป็นคำถาม
+const isAsk = q => q.lv !== HEAD && q.lv !== PART;
 const MARKS = ['⭐', '👍', '⛔'];
 const CONF = [{ id: 'grand', name: 'Grand round' }, { id: 'case', name: 'Interesting case' }];
 const SEC = { topic: { title: 'Topic', add: '+ เพิ่มหัวข้อ', ph: 'ชื่อหัวข้อใหม่', word: 'หัวข้อ' }, conf: { title: 'Conference', add: '+ เพิ่มประเภท', ph: 'ชื่อประเภทใหม่', word: 'ประเภท' }, misc: { title: 'อื่นๆ', add: '+ เพิ่มหมวด', ph: 'ชื่อหมวดใหม่', word: 'หมวด' } };
@@ -62,6 +63,7 @@ const S = {
   width: ls.get('width', 270), zoom: ls.get('zoom', 1),
   quiz: { src: '', hide: true, order: [], at: 0, show: false },
   qview: ls.get('qview', 'full'), flip: new Set(), mark: '', // มุมมอง Q&A ตอนอ่าน (full / list) และข้อที่เปิดหรือปิดต่างจากมุมมองนั้น
+  nzoom: ls.get('nzoom', 1), full: false, meta: false, // ขนาดอักษรเฉพาะ note, ซ่อนเมนูระหว่างแก้ไข, กางรายละเอียดของ note
   busy: false, err: ''
 };
 const live = type => Object.values(S.items).filter(i => !i.deleted && (type ? i.type === type : i.type !== 'topics'));
@@ -205,7 +207,14 @@ const LINE = /^([ \t]*)(?:([-–•*◦▪⁃◆]|\d+[.)])\s+)?(.*)$/; // ย่
 function rich(t) {
   let out = ''; const open = []; // รายการซ้อนที่ยังเปิดอยู่ [ระยะย่อหน้า, ul/ol]
   const close = () => { out += `</li></${open.pop()[1]}>`; };
-  for (const line of String(t || '').split('\n')) {
+  const lines = String(t || '').split('\n'), rule = l => /^\s*#{4,}\s*$/.test(l || '');
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n];
+    if (rule(line)) { // แถว ##### คั่นชื่อส่วน
+      while (open.length) close();
+      if (rule(lines[n + 2]) && lines[n + 1].trim()) { out += `<div class="dv"><span>${esc(lines[n + 1].trim())}</span></div>`; n += 2; } else out += '<hr>';
+      continue;
+    }
     const m = LINE.exec(line), bullet = m[2], pad = m[1].replace(/\t/g, '    ').length;
     const h = esc(m[3]).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/https?:\/\/(?:(?!&(?:lt|gt|quot|#39);)[^\s<])+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
     if (!bullet) {
@@ -240,7 +249,7 @@ function fold(i) {
   if (l.length === i.qs.length) return;
   i.qs = l; i.practical = ''; i.content = ''; touch(i);
 }
-const isQ = q => q.lv !== HEAD && !!q.q.trim();
+const isQ = q => isAsk(q) && !!q.q.trim();
 /* ในข้อความ รูปเก็บเป็นบรรทัด {{id}} parts() แยกเป็น [ข้อความ, [รูป…], ข้อความ, …] เริ่มและจบด้วยข้อความเสมอ */
 const PIC = /^\{\{([\w-]+)\}\}$/;
 const plain = t => String(t || '').split('\n').filter(l => !PIC.test(l)).join('\n');
@@ -335,41 +344,48 @@ function listHtml() {
 /* รูปที่ไม่ได้อยู่ในกล่องไหน รวมรูปของกล่องที่ลบไปแล้ว */
 const photosHtml = (i, edit) => { const l = i.photos.filter(p => !(p.q && i.qs.some(x => x.id === p.q))).map(p => p.id); return l.length ? `<div class="photos">${l.map(id => picFig(i, id, edit)).join('')}</div>` : ''; };
 
+const about = i => [i.type === 'case' && nameIn('conf', kindId(i)), i.type === 'case' && thDate(i.date), topicName(i.topic) && (nameIn('misc', i.topic) ? '' : 'Topic: ') + topicName(i.topic), i.src && 'ที่มา: ' + i.src, ...(i.tags || [])].filter(Boolean).join(' · ');
+const sizeHtml = () => '<span class="size"><button class="chip" data-act="nzoom" data-v="-1" aria-label="ลดขนาดอักษรใน note" title="ลดขนาดอักษรใน note">A−</button><button class="chip" data-act="nzoom" data-v="1" aria-label="เพิ่มขนาดอักษรใน note" title="เพิ่มขนาดอักษรใน note">A+</button></span>';
 function viewHtml(i) {
   const isCase = i.type === 'case';
   const sec = (h, b) => b ? `<h2>${h}</h2>${b}` : '';
   const list = S.qview === 'list', opened = q => list === S.flip.has(q.id), all = boxes(i);
-  const has = (q, m) => m === 'Q' ? q.lv !== HEAD : (q.q + q.a).includes(m);
-  const marks = [...MARKS, 'Q'].filter(m => all.some(q => has(q, m)) && !(m === 'Q' && all.every(q => has(q, m))));
+  const has = (q, m) => m === 'Q' ? isAsk(q) : (q.q + q.a).includes(m);
+  const marks = [...MARKS, 'Q'].filter(m => all.some(q => has(q, m)) && !(m === 'Q' && all.every(q => q.lv === PART || has(q, m))));
   if (!marks.includes(S.mark)) S.mark = '';
   const chip = (act, v, t, on) => `<button class="chip" data-act="${act}" data-v="${v}" aria-pressed="${on}">${t}</button>`;
   const qa = all.length ? `<div class="qh"><div class="chips">${marks.length ? chip('mark', '', 'ทุกกล่อง', !S.mark) + marks.map(m => chip('mark', m, m, S.mark === m)).join('') : ''}</div><div class="chips">${chip('qview', 'full', 'เต็ม', !list)}${chip('qview', 'list', 'List', list)}</div></div>
-  <div class="own${list ? ' qlist' : ''}" data-sec="qs">` + all.filter(q => !S.mark || has(q, S.mark)).map(q => `<details class="qv unit${q.lv === HEAD ? '' : ' isq'}" data-v="${esc(q.id)}"${opened(q) ? ' open' : ''}><summary data-own><span>${q.lv === HEAD ? '' : '<i class="qb">Q</i>'}${q.q.trim() ? esc(q.q) : '<span class="muted">ยังไม่มีชื่อหัวข้อ</span>'}${LV[q.lv] && q.lv !== 'me' ? ` <span class="lv ${q.lv}">${LV[q.lv]}</span>` : ''}${q.asked ? ' <span class="muted">ถามแล้ว</span>' : ''}</span><i class="hd"></i></summary>${bodyHtml(i, q)}</details>`).join('') + '</div>' : '';
+  <div class="own${list ? ' qlist' : ''}" data-sec="qs">` + all.filter(q => !S.mark || (q.lv !== PART && has(q, S.mark))).map(q => q.lv === PART ? `<div class="dv unit" data-v="${esc(q.id)}" data-own><span>${esc(q.q)}</span><i class="hd"></i></div>` : `<details class="qv unit${isAsk(q) ? ' isq' : ''}" data-v="${esc(q.id)}"${opened(q) ? ' open' : ''}><summary data-own><span>${isAsk(q) ? '<i class="qb">Q</i>' : ''}${q.q.trim() ? esc(q.q) : '<span class="muted">ยังไม่มีชื่อหัวข้อ</span>'}${LV[q.lv] && q.lv !== 'me' ? ` <span class="lv ${q.lv}">${LV[q.lv]}</span>` : ''}${q.asked ? ' <span class="muted">ถามแล้ว</span>' : ''}</span><i class="hd"></i></summary>${bodyHtml(i, q)}</details>`).join('') + '</div>' : '';
   const txt = t => t && t.trim() ? `<div class="txt">${rich(t)}</div>` : '';
-  return `<div class="head"><button class="link back" data-act="back">กลับ</button><h1>${esc(i.title || 'ยังไม่มีชื่อ')}</h1><button class="link" data-act="edit">แก้ไข</button></div>
-  <p class="muted">${esc([isCase && nameIn('conf', kindId(i)), isCase && thDate(i.date), topicName(i.topic) && (nameIn('misc', i.topic) ? '' : 'Topic: ') + topicName(i.topic), i.src && 'ที่มา: ' + i.src, ...(i.tags || [])].filter(Boolean).join(' · '))}</p>
+  return `<div class="head"><button class="link back" data-act="back">กลับ</button><h1>${esc(i.title || 'ยังไม่มีชื่อ')}</h1>${sizeHtml()}<button class="link" data-act="edit">แก้ไข</button></div>
+  <p class="muted">${esc(about(i))}</p>
   ${isCase ? sec('สิ่งที่จด', txt(i.content)) : qa}${sec('รูป', photosHtml(i))}${isCase ? qa : ''}
   ${i.qs.some(isQ) ? '<button class="btn pri wide" data-act="quizthis">เริ่มถามชุดนี้</button>' : ''}`;
 }
 const qeHtml = (q, n) => {
-  const head = q.lv === HEAD, l = parts(cur(), q);
-  return `<div class="qe unit" data-id="${esc(q.id)}" data-v="${esc(q.id)}"><div class="ln"><button class="kind${head ? '' : ' q'}" data-act="boxkind" data-n="${n}" aria-label="${head ? 'เปลี่ยนเป็นคำถาม' : 'เปลี่ยนเป็นหัวข้อ'}">${head ? 'หัวข้อ' : 'Q'}</button><textarea class="in" rows="1" data-q="${n}" data-k="q" placeholder="${head ? 'ชื่อหัวข้อ' : 'คำถาม'} แล้วกด Enter" aria-label="${head ? 'ชื่อหัวข้อ' : 'คำถาม'}">${esc(q.q)}</textarea><i class="hd"></i></div>
+  const head = q.lv === HEAD, tools = `<button class="bin" data-act="delq" data-n="${n}" aria-label="ลบกล่อง" title="ลบกล่อง"></button><i class="hd"></i>`;
+  const name = (t, ph) => `<textarea class="in" rows="1" data-q="${n}" data-k="q" placeholder="${ph}" aria-label="${t}">${esc(q.q)}</textarea>`;
+  if (q.lv === PART) return `<div class="qe part unit" data-id="${esc(q.id)}" data-v="${esc(q.id)}"><div class="ln">${name('ชื่อส่วน', 'ชื่อส่วน เช่น General')}${tools}</div></div>`;
+  const l = parts(cur(), q);
+  return `<div class="qe unit" data-id="${esc(q.id)}" data-v="${esc(q.id)}"><div class="ln"><button class="kind${head ? '' : ' q'}" data-act="boxkind" data-n="${n}" aria-label="${head ? 'เปลี่ยนเป็นคำถาม' : 'เปลี่ยนเป็นหัวข้อ'}">${head ? 'หัวข้อ' : 'Q'}</button>${name(head ? 'ชื่อหัวข้อ' : 'คำถาม', (head ? 'ชื่อหัวข้อ' : 'คำถาม') + ' แล้วกด Enter')}${tools}</div>
   <div class="body">${l.map((x, k) => Array.isArray(x) ? picRow(cur(), x, true) : `<textarea class="in" rows="1" data-q="${n}" data-k="a" data-seg="${k}" placeholder="${l.length > 1 ? '' : head ? 'เนื้อหา ขึ้นต้นด้วย - เพื่อทำ bullet' : 'คำตอบ คือสิ่งที่จะจด'}" aria-label="${head ? 'เนื้อหา' : 'คำตอบ'}">${esc(x)}</textarea>`).join('')}</div>
-  <div class="row">${head ? '' : `<select class="in" data-q="${n}" data-k="lv" aria-label="ใช้กับใคร">${Object.entries(LV).map(([k, v]) => `<option value="${k}"${q.lv === k ? ' selected' : ''}>${k === 'me' ? v : 'ไว้ถาม ' + v}</option>`).join('')}</select>`}<button class="link" data-act="delq" data-n="${n}">ลบกล่อง</button></div></div>`;
+  ${head ? '' : `<select class="in" data-q="${n}" data-k="lv" aria-label="ใช้กับใคร">${Object.entries(LV).map(([k, v]) => `<option value="${k}"${q.lv === k ? ' selected' : ''}>${k === 'me' ? v : 'ไว้ถาม ' + v}</option>`).join('')}</select>`}</div>`;
 };
-const toolHtml = () => `<div class="tb" role="toolbar" aria-label="จัดรูปแบบ">${[['bullet', '•', 'bullet'], ['in', '⇥', 'เพิ่มชั้น'], ['out', '⇤', 'ลดชั้น'], ['bold', '<b>B</b>', 'ตัวหนา'], ...MARKS.map(m => [m, m, 'ติดเครื่องหมาย ' + m])].map(([v, t, l]) => `<button class="chip" data-act="fmt" data-v="${v}" aria-label="${l}" title="${l}">${t}</button>`).join('')}<label class="chip" title="หรือวางด้วย Ctrl+V / ⌘V">+ รูป<input id="file" type="file" accept="image/*" hidden></label></div>`;
+const toolHtml = () => `<div class="tb" role="toolbar" aria-label="จัดรูปแบบ">${[['bullet', '•', 'bullet'], ['in', '⇥', 'เพิ่มชั้น'], ['out', '⇤', 'ลดชั้น'], ['bold', '<b>B</b>', 'ตัวหนา'], ...MARKS.map(m => [m, m, 'ติดเครื่องหมาย ' + m])].map(([v, t, l]) => `<button class="chip" data-act="fmt" data-v="${v}" aria-label="${l}" title="${l}">${t}</button>`).join('')}<label class="chip" title="หรือวางด้วย Ctrl+V / ⌘V">+ รูป<input id="file" type="file" accept="image/*" hidden></label>${sizeHtml()}</div>`;
+const fullText = () => S.full ? '⤡ ย่อ' : '⤢ เต็มจอ';
 function editHtml(i) {
   const isCase = i.type === 'case';
   const area = (k, l, r, p) => `<label class="f">${l}<textarea class="in" data-k="${k}" rows="${r}" placeholder="${p}">${esc(i[k])}</textarea></label>`;
-  const qa = `${isCase ? '<h2>หัวข้อและคำถาม</h2>' : ''}<div id="qs" class="own" data-sec="qs">${i.qs.map(qeHtml).join('')}</div><div class="two"><button class="btn" data-act="addq" data-v="h">+ หัวข้อ</button><button class="btn" data-act="addq" data-v="q">+ Q</button></div><p class="muted">Tab เพิ่มชั้น, Shift+Tab ลดชั้น, Ctrl/⌘+Enter ขึ้นกล่องใหม่, Ctrl/⌘+V วางรูปใต้บรรทัดที่พิมพ์อยู่</p>`;
+  const qa = `${isCase ? '<h2>หัวข้อและคำถาม</h2>' : ''}<div id="qs" class="own" data-sec="qs">${i.qs.map(qeHtml).join('')}</div><div class="two three"><button class="btn" data-act="addq" data-v="h">+ หัวข้อ</button><button class="btn" data-act="addq" data-v="q">+ Q</button><button class="btn" data-act="addq" data-v="s">+ แบ่งส่วน</button></div><p class="muted">Tab เพิ่มชั้น, Shift+Tab ลดชั้น, Ctrl/⌘+Enter ขึ้นกล่องใหม่, Ctrl/⌘+V วางรูปใต้บรรทัดที่พิมพ์อยู่</p>`;
   const tags = [...new Set([...TAGS, ...live('note').flatMap(x => x.tags || [])])];
-  return `<div class="head"><h1>${isCase ? 'จดเคส' : 'แก้ไข note'}</h1><button class="sync" data-act="settings">${syncText()}</button><button class="link" data-act="done">เสร็จ</button></div>
+  return `<div class="head"><input class="title" data-k="title" placeholder="${isCase ? 'ชื่อเคส' : 'ชื่อเรื่อง'}" aria-label="ชื่อเรื่อง" value="${esc(i.title)}"><button class="sync" data-act="settings">${syncText()}</button><button class="chip wideonly" data-act="full">${fullText()}</button><button class="link" data-act="done">เสร็จ</button></div>
+  <details class="meta"${S.meta ? ' open' : ''}><summary><span id="about">${esc(about(i) || 'ยังไม่ระบุ Topic')}</span> <b>แก้รายละเอียด</b></summary>
   ${isCase ? `<div class="chips">${lists().conf.map(k => `<button class="chip" data-act="kind" data-v="${esc(k.id)}" aria-pressed="${kindId(i) === k.id}">${esc(k.name)}</button>`).join('')}</div>` : ''}
-  <label class="f">ชื่อเรื่อง<input class="in" data-k="title" value="${esc(i.title)}"></label>
   <label class="f">Topic<select class="in" data-k="topic"><option value="">ไม่ระบุ</option>${topicTree().map(t => `<option value="${esc(t.id)}"${i.topic === t.id ? ' selected' : ''}>${parentOf(t.id) ? '\u2003' : ''}${esc(t.name)}</option>`).join('')}<optgroup label="${SEC.misc.title}">${lists().misc.map(t => `<option value="${esc(t.id)}"${i.topic === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup></select></label>
   <label class="f">ที่มา<input class="in" data-k="src" placeholder="ผู้บรรยาย, งานประชุม หรือ guideline" value="${esc(i.src)}"></label>
-  ${isCase ? `<label class="f">วันที่<input class="in" type="date" data-k="date" value="${esc(i.date)}"></label>` + toolHtml() + area('content', 'จดระหว่างฟัง (บรรทัดที่ขึ้นต้นด้วย ? คือคำถาม)', 9, '- ประเด็นสำคัญ&#10;? คำถามที่นึกได้') + '<p class="muted">ไม่ต้องใส่ชื่อ, HN หรือข้อมูลที่ระบุตัวผู้ป่วย</p><button class="btn" data-act="pull">ย้ายบรรทัด ? ไปเป็นคำถาม</button>'
-    : `<label class="f">Tag</label><div class="chips">${tags.map(t => `<button class="chip" data-act="nt" data-v="${esc(t)}" aria-pressed="${i.tags.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="addtag">+ tag ใหม่</button></div><div id="tagnew"></div>${toolHtml()}${qa}`}
+  ${isCase ? `<label class="f">วันที่<input class="in" type="date" data-k="date" value="${esc(i.date)}"></label>`
+    : `<label class="f">Tag</label><div class="chips">${tags.map(t => `<button class="chip" data-act="nt" data-v="${esc(t)}" aria-pressed="${i.tags.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="addtag">+ tag ใหม่</button></div><div id="tagnew"></div>`}</details>
+  ${toolHtml()}${isCase ? area('content', 'จดระหว่างฟัง (บรรทัดที่ขึ้นต้นด้วย ? คือคำถาม)', 9, '- ประเด็นสำคัญ&#10;? คำถามที่นึกได้') + '<p class="muted">ไม่ต้องใส่ชื่อ, HN หรือข้อมูลที่ระบุตัวผู้ป่วย</p><button class="btn" data-act="pull">ย้ายบรรทัด ? ไปเป็นคำถาม</button>' : qa}
   ${photosHtml(i, true) && '<h2>รูป</h2>' + photosHtml(i, true)}
   ${isCase ? qa : ''}
   <p style="margin-top:32px"><button class="link" data-act="del">ลบ${isCase ? 'เคส' : ' note '}นี้</button></p>`;
@@ -411,11 +427,12 @@ function render() {
   if (SEC[S.sec] && S.id !== 'none' && !nameIn(S.sec, S.id)) { S.sec = 'all'; S.id = ''; }
   const it = S.open && S.items[S.open];
   const main = S.sec === 'quiz' ? `<section class="pane"><div class="inner">${quizHtml()}</div></section>`
-    : `<section class="pane list${it ? ' split' : ''}"><div class="inner">${listHtml()}</div></section>` + (it ? `<section class="pane"><div class="inner">${S.edit ? editHtml(it) : viewHtml(it)}</div></section>` : '');
-  $('#app').innerHTML = `${barHtml()}<main class="${it && S.sec !== 'quiz' ? 'has-detail' : ''}${S.home ? ' home' : ''}">${panelHtml()}${main}</main>`;
+    : `<section class="pane list${it ? ' split' : ''}"><div class="inner">${listHtml()}</div></section>` + (it ? `<section class="pane note"><div class="inner">${S.edit ? editHtml(it) : viewHtml(it)}</div></section>` : '');
+  $('#app').innerHTML = `${barHtml()}<main class="${it && S.sec !== 'quiz' ? 'has-detail' : ''}${S.home ? ' home' : ''}${S.full && S.edit && it ? ' full' : ''}">${panelHtml()}${main}</main>`;
   $('.tplist').scrollTop = py;
   loadPhotos(); document.querySelectorAll('.qe textarea').forEach(grow);
 }
+const regrow = () => document.querySelectorAll('.qe textarea').forEach(grow);
 /* ช่อง Q&A สูงตามข้อความ */
 function grow(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
 /* วาดใหม่โดยไม่เสียตำแหน่งที่เลื่อนอยู่ */
@@ -566,26 +583,32 @@ const ACT = {
   tag(b) { S.tag = b.dataset.v; repaint(); },
   open(b) { leave(); S.home = false; S.open = b.dataset.id; render(); },
   back() { leave(); S.open = null; render(); },
-  edit() { fold(cur()); S.edit = true; render(); },
+  edit() { fold(cur()); S.edit = true; S.meta = false; render(); },
   done() { const id = S.open; leave(); if (!S.items[id]) S.open = null; render(); sync(); },
   new() {
     leave(); S.home = false;
     const c = S.sec === 'conf', i = { id: uid(), rev: 0, type: c ? 'case' : 'note', title: '', content: '', photos: [], qs: c ? [] : [blankQ('', HEAD)], edited: Date.now() };
     if ((S.sec === 'topic' || S.sec === 'misc') && topicName(S.id)) i.topic = S.id;
     Object.assign(i, c ? { kind: S.id === 'none' ? (lists().conf[0] || {}).id || '' : S.id, date: today() } : { practical: '', tags: S.tag ? [S.tag] : [] });
-    S.items[i.id] = i; S.open = i.id; S.edit = true; render();
+    S.items[i.id] = i; S.open = i.id; S.edit = true; S.meta = false; render();
     document.querySelector('[data-k=title]').focus();
   },
   del() { const i = cur(); if (!confirm('ลบ "' + (i.title || 'ยังไม่มีชื่อ') + '"? รูปจะยังอยู่ใน Google Drive')) return; i.deleted = true; touch(i); S.open = null; S.edit = false; render(); },
   kind(b) { cur().kind = b.dataset.v; touch(cur()); repaint(); },
   nt(b) { const i = cur(), t = b.dataset.v; i.tags = i.tags.includes(t) ? i.tags.filter(x => x !== t) : [...i.tags, t]; touch(i); repaint(); },
   addtag() { $('#tagnew').innerHTML = '<input class="in" id="tagin" placeholder="ชื่อ tag แล้วกด Enter" aria-label="ชื่อ tag ใหม่">'; $('#tagin').focus(); },
-  addq(b) { const i = cur(); i.qs.push(b.dataset.v === HEAD ? blankQ('', HEAD) : blankQ()); touch(i); $('#qs').insertAdjacentHTML('beforeend', qeHtml(i.qs.at(-1), i.qs.length - 1)); const c = $('#qs').lastElementChild; c.querySelectorAll('textarea').forEach(grow); c.querySelector('textarea').focus(); c.scrollIntoView({ block: 'nearest' }); },
+  addq(b) { // at = ลำดับที่จะแทรก ถ้าไม่ระบุคือท้ายสุด
+    const i = cur(), v = b.dataset.v, n = b.at === undefined ? i.qs.length : b.at;
+    i.qs.splice(n, 0, v === HEAD || v === PART ? blankQ('', v) : blankQ()); touch(i); repaint();
+    const t = document.querySelector(`[data-q="${n}"][data-k=q]`); t.focus({ preventScroll: true }); t.closest('.qe').scrollIntoView({ block: 'nearest' });
+  },
+  full(b) { S.full = !S.full; b.textContent = fullText(); $('main').classList.toggle('full', S.full); regrow(); },
+  nzoom(b) { S.nzoom = Math.min(2, Math.max(.7, Math.round((S.nzoom + .1 * b.dataset.v) * 10) / 10)); ls.set('nzoom', S.nzoom); look(); regrow(); toast(`ขนาดอักษรใน note ${Math.round(S.nzoom * 100)}%`); },
   boxkind(b) { const i = cur(), q = i.qs[+b.dataset.n]; q.lv = q.lv === HEAD ? blankQ().lv : HEAD; touch(i); repaint(); },
   mark(b) { S.mark = b.dataset.v; repaint(); },
   fmt(b) { if (!lastT || !lastT.isConnected) return toast('แตะช่องที่กำลังพิมพ์ก่อน'); format(lastT, b.dataset.v); },
   qview(b) { S.qview = b.dataset.v; ls.set('qview', S.qview); S.flip.clear(); repaint(); },
-  delq(b) { cur().qs.splice(+b.dataset.n, 1); touch(cur()); repaint(); },
+  delq(b) { const q = cur().qs[+b.dataset.n]; if ((q.q + q.a).trim() && !confirm(`ลบ "${q.q.trim() || 'กล่องนี้'}" และเนื้อหาในกล่อง?`)) return; cur().qs.splice(+b.dataset.n, 1); touch(cur()); repaint(); },
   pull() {
     const i = cur(), keep = [], got = [];
     i.content.split('\n').forEach(l => { const m = /^\s*(?:-\s*)?\?\s*(.+)/.exec(l); m ? got.push(m[1].trim()) : keep.push(l); });
@@ -617,7 +640,7 @@ const ACT = {
   undo() { if (ed.undo.length && !ed.saving) { ed.base = ed.undo.pop(); recheck(); draw(); } }
 };
 /* ---------- panel หัวข้อ: กดค้างสลับลำดับ, ลากปรับความกว้าง ---------- */
-function look() { const h = document.documentElement.style; h.fontSize = 16 * S.zoom + 'px'; h.setProperty('--panel', S.width + 'px'); }
+function look() { const h = document.documentElement.style; h.fontSize = 16 * S.zoom + 'px'; h.setProperty('--panel', S.width + 'px'); h.setProperty('--nz', S.nzoom); }
 function setWidth(w) { S.width = Math.round(Math.min(480, Math.max(180, w))); look(); }
 let drag = null, hold = null, skipClick = false;
 function startDrag() { if (!hold) return; clearTimeout(hold.t); drag = hold; hold = null; drag.el.classList.add('drag'); if (navigator.vibrate) navigator.vibrate(15); }
@@ -683,6 +706,7 @@ document.addEventListener('input', e => {
   const i = cur();
   if (t.dataset.seg !== undefined) { const q = i.qs[+t.dataset.q], l = parts(i, q); l[+t.dataset.seg] = t.value; q.a = join(l); }
   else if (t.dataset.q !== undefined) i.qs[+t.dataset.q][t.dataset.k] = t.value; else i[t.dataset.k] = t.value;
+  if ($('#about')) $('#about').textContent = about(i) || 'ยังไม่ระบุ Topic';
   if (t.matches('.qe textarea')) grow(t);
   touch(i);
 });
@@ -717,7 +741,7 @@ let lastT = null; // ช่องที่พิมพ์ล่าสุด ป�
 const isBody = t => t.matches('textarea[data-seg], textarea[data-k=content]');
 function spot(t) {
   const c = t && t.isConnected && t.closest && t.closest('.qe');
-  if (!c) return null;
+  if (!c || c.matches('.part')) return null;
   if (t.dataset.seg !== undefined) return { box: c.dataset.id, seg: +t.dataset.seg, pos: t.selectionStart };
   return { box: c.dataset.id, seg: Infinity, pos: Infinity };
 }
@@ -752,10 +776,10 @@ document.addEventListener('keydown', e => {
   const t = e.target;
   if (e.isComposing || e.keyCode === 229 || !t.matches('.qe textarea, textarea[data-k=content]')) return;
   const mod = e.ctrlKey || e.metaKey;
-  if (e.key === 'Enter' && mod && t.closest('.qe')) { e.preventDefault(); return ACT.addq({ dataset: { v: cur().qs[+t.dataset.q].lv === HEAD ? HEAD : 'q' } }); }
+  if (e.key === 'Enter' && mod && t.closest('.qe')) { e.preventDefault(); const n = +t.dataset.q; return ACT.addq({ dataset: { v: isAsk(cur().qs[n]) ? 'q' : HEAD }, at: n + 1 }); }
   if (mod && !e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); return format(t, 'bold'); }
   if (mod || e.altKey) return;
-  if (t.dataset.k === 'q') { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); t.closest('.qe').querySelector('[data-k=a]').focus(); } return; }
+  if (t.dataset.k === 'q') { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const a = t.closest('.qe').querySelector('[data-k=a]'); if (a) a.focus(); else ACT.addq({ dataset: { v: HEAD }, at: +t.dataset.q + 1 }); } return; }
   if (e.key === 'Tab') { e.preventDefault(); return format(t, e.shiftKey ? 'out' : 'in'); }
   if (!['Enter', ' '].includes(e.key) || e.shiftKey || t.selectionStart !== t.selectionEnd) return;
   const v = t.value, a = t.selectionStart, from = v.lastIndexOf('\n', a - 1) + 1, [, pad, bullet, rest] = LINE.exec(v.slice(from, a));
@@ -766,7 +790,7 @@ document.addEventListener('keydown', e => {
   put(t, a, a, `\n${pad}${/\d/.test(bullet) ? parseInt(bullet, 10) + 1 + bullet.slice(-1) : bullet} `);
 });
 document.addEventListener('paste', e => {
-  const t = e.target, q = S.edit && t.matches && t.matches('.qe [data-k=q]') && !t.value.trim() && cur().qs[+t.dataset.q];
+  const t = e.target, q = S.edit && t.matches && t.matches('.qe:not(.part) [data-k=q]') && !t.value.trim() && cur().qs[+t.dataset.q];
   const [first, ...rest] = q ? e.clipboardData.getData('text/plain').replace(/\r/g, '').trim().split('\n') : [''];
   if (!rest.length) return;
   e.preventDefault();
@@ -774,6 +798,7 @@ document.addEventListener('paste', e => {
   document.querySelector(`[data-q="${t.dataset.q}"][data-k=a]`).focus();
 });
 document.addEventListener('toggle', e => { // จำข้อที่เปิดปิดไว้ การวาดหน้าใหม่จึงไม่เปลี่ยนสิ่งที่กำลังอ่าน
+  if (e.target.matches('.meta')) S.meta = e.target.open;
   if (e.target.matches('.qv')) S.flip[e.target.open === (S.qview === 'full') ? 'delete' : 'add'](e.target.dataset.v);
 }, true);
 addEventListener('online', sync);
