@@ -184,7 +184,7 @@ function paintSync() { document.querySelectorAll('.sync').forEach(b => { b.textC
 /* ---------- รูป ---------- */
 const urls = {};
 /* รูปที่เพิ่งเพิ่มใช้ id ชั่วคราวและไฟล์อยู่ในเครื่องนี้ จนกว่า sync จะส่งขึ้น Drive ได้ ปิดแอปหรือเน็ตหลุดกลางทางก็ส่งต่อได้ */
-const isNew = id => id.startsWith('new-'), waiting = {};
+const isNew = id => id.startsWith('new-'), waiting = {}, renamed = {}; // renamed: id ชั่วคราว → id จริง สำหรับรูปที่ Ctrl+Z เรียกกลับมา
 const picKey = id => location.origin + '/cn-photo/' + id;
 const picStore = async () => 'caches' in window ? caches.open('cn-photos') : null;
 async function holdPic(blob) {
@@ -211,12 +211,13 @@ async function sendPics(id) {
     if (pic && pic.id === tmp) pic.id = real;
     document.querySelectorAll(`[data-photo="${tmp}"]`).forEach(b => { b.dataset.photo = real; });
     document.querySelectorAll(`[data-pic="${tmp}"]`).forEach(b => { b.dataset.pic = real; });
+    renamed[tmp] = real; document.querySelectorAll(`[data-pi="${tmp}"]`).forEach(b => { b.dataset.pi = real; });
     const old = now.old; delete now.old; persist();
     if (old) trashPic(old);
   }
 }
 function dropPic(i, id) {
-  i.qs.forEach(q => { const l = parts(i, q), n = l.findIndex(x => Array.isArray(x) && x.includes(id)); if (n < 0) return; l[n] = l[n].filter(x => x !== id); if (!l[n].length) l.splice(n - 1, 3, [l[n - 1], l[n + 1]].filter(Boolean).join('\n')); q.a = join(l); });
+  const k = `{{${id}}}`; i.qs.forEach(q => { q.a = (q.a || '').split('\n').filter(l => l.trim() !== k).join('\n').split(k).join(''); });
   i.photos = i.photos.filter(p => p.id !== id);
 }
 async function trashPic(id) {
@@ -241,15 +242,17 @@ function loadPhotos() {
     try { const u = await photoUrl(b.dataset.photo); b.innerHTML = `<img src="${u}" alt="${esc(b.dataset.cap || 'รูปประกอบ')}">`; }
     catch (e) { b.textContent = 'เปิดรูปไม่ได้ แตะเพื่อลองใหม่'; }
   });
+  document.querySelectorAll('img[data-pi]:not([src])').forEach(async m => { try { m.src = await photoUrl(m.dataset.pi); } catch (e) { m.alt = 'เปิดรูปไม่ได้'; } });
 }
 
 /* ---------- แสดงผล ---------- */
 const LINE = /^([ \t]*)(?:([-–•*◦▪⁃◆]|\d+[.)])\s+)?(.*)$/; // ย่อหน้า, bullet หรือเลขข้อ, ข้อความ
 /* at = true: ใส่ตำแหน่งในข้อความต้นฉบับ (data-at) ไว้ที่แต่ละบรรทัด คลิกตรงไหนจึงแก้ตรงนั้นได้ */
-function rich(t, at) {
+function rich(t, at, i) { // i = note ที่เป็นเจ้าของรูปในข้อความ
   let out = ''; const open = []; // รายการซ้อนที่ยังเปิดอยู่ [ระยะย่อหน้า, ul/ol]
   const close = () => { out += `</li></${open.pop()[1]}>`; };
-  const lines = String(t || '').split('\n'), rule = l => /^\s*#{4,}\s*$/.test(l || '');
+  const pics = h => i ? h.replace(PICS, (k, id) => picHtml(i, id) || k) : h;
+  const lines = String(t || '').replace(/\n+$/, '').split('\n'), rule = l => /^\s*#{4,}\s*$/.test(l || '');
   let from = 0; const pos = n => at ? ` data-at="${n}"` : '';
   for (let n = 0, next = 0; n < lines.length; n++) {
     const line = lines[n]; from = next; next += line.length + 1;
@@ -258,11 +261,13 @@ function rich(t, at) {
       if (rule(lines[n + 2]) && lines[n + 1].trim()) { const name = lines[n + 1]; out += `<div class="dv"><span${pos(next + name.length - name.trimStart().length)}>${esc(name.trim())}</span></div>`; next += name.length + lines[n + 2].length + 2; n += 2; } else out += '<hr>';
       continue;
     }
-    const m = LINE.exec(line), here = pos(from + line.length - m[3].length), bullet = m[2], pad = m[1].replace(/\t/g, '    ').length;
-    const h = esc(m[3]).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/https?:\/\/(?:(?!&(?:lt|gt|quot|#39);)[^\s<])+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+    const m = LINE.exec(line), bullet = m[2], pad = m[1].replace(/\t/g, '    ').length, loose = !open.length || !(lines[n - 1] || '').trim(), pic1 = i && /^\{\{[\w-]+\}\}/.test(m[3]);
+    // ช่องว่างหน้ารูปหรือหลัง bullet คือระยะที่กด spacebar ไว้ ต้องเห็นเหมือนตอนพิมพ์
+    const gap = bullet ? line.length - m[3].length - m[1].length - bullet.length - 1 : pic1 ? (loose ? m[1].length : Math.max(0, m[1].length - open.at(-1)[0] - 2)) : 0, here = pos(from + line.length - m[3].length - gap);
+    const h = ' '.repeat(gap) + pics(esc(m[3]).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/https?:\/\/(?:(?!&(?:lt|gt|quot|#39);|\{\{)[^\s<])+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`));
     if (!bullet) {
-      if (!line.trim()) continue;
-      if (pad && open.length) { out += at ? `<br><span${here}>${h}</span>` : `<br>${h}`; continue; }
+      if (!line.trim()) { out += `<span class="nl"${pos(from)}></span>`; continue; }
+      if (pad && open.length && !(pic1 && loose)) { out += at ? `<br><span${here}>${h}</span>` : `<br>${h}`; continue; }
       while (open.length) close();
       out += `<p${here}>${h}</p>`; continue;
     }
@@ -289,43 +294,31 @@ function boxes(i) {
 }
 function fold(i) {
   const l = boxes(i);
-  if (l.length === i.qs.length) return;
-  i.qs = l; i.practical = ''; i.content = ''; touch(i);
+  if (l.length !== i.qs.length) { i.qs = l; i.practical = ''; i.content = ''; touch(i); }
+  if (!i.inline) { i.qs.forEach(q => { q.a = bodyText(i, q); }); i.inline = true; }
 }
 const isQ = q => isAsk(q) && !!q.q.trim();
-/* ในข้อความ รูปเก็บเป็นบรรทัด {{id}} parts() แยกเป็น [ข้อความ, [รูป…], ข้อความ, …] เริ่มและจบด้วยข้อความเสมอ */
-const PIC = /^\{\{([\w-]+)\}\}$/;
-const plain = t => String(t || '').split('\n').filter(l => !PIC.test(l)).join('\n');
-function parts(i, q) {
-  const out = [''], seen = new Set(); let fresh = true;
+/* รูปในข้อความคือ {{id}} แทรกตรงไหนของบรรทัดก็ได้ นับเป็นตัวอักษรหนึ่งตัวเวลาพิมพ์ */
+const PICS = /\{\{([\w-]+)\}\}/g, tok = id => `{{${id}}}`;
+const plain = t => String(t || '').replace(PICS, ' ');
+/* ข้อความของกล่องที่พร้อมแสดง note รุ่นก่อน (ไม่มี inline) เก็บรูปแถวเดียวกันเป็นคนละบรรทัด และบางรูปยังไม่มีตำแหน่ง */
+function bodyText(i, q) {
+  if (i.inline) return q.a || '';
+  const out = [], seen = new Set(), only = l => /^(\{\{[\w-]+\}\} ?)+$/.test(l || '');
   for (const line of (q.a || '').split('\n')) {
-    const m = PIC.exec(line), tail = out.at(-1);
-    if (m) {
-      if (seen.has(m[1]) || !i.photos.some(p => p.id === m[1])) continue;
-      seen.add(m[1]);
-      if (Array.isArray(tail)) tail.push(m[1]); else out.push([m[1]]);
-    } else if (Array.isArray(tail)) out.push(line);
-    else out[out.length - 1] = fresh ? line : tail + '\n' + line;
-    if (!m) fresh = false;
+    const m = only(line) && line.slice(2, -2);
+    if (m && i.photos.some(p => p.id === m)) { if (seen.has(m)) continue; seen.add(m); if (only(out.at(-1))) out[out.length - 1] += ' ' + line; else out.push(line); } else out.push(line);
   }
-  const rest = i.photos.filter(p => p.q === q.id && !seen.has(p.id)).map(p => p.id); // รูปของกล่องนี้ที่ยังไม่มีตำแหน่ง อยู่ท้ายกล่อง
-  if (rest.length) { if (out.length > 1 && out.at(-1) === '') out.pop(); if (Array.isArray(out.at(-1))) out.at(-1).push(...rest); else out.push(rest); }
-  if (Array.isArray(out.at(-1))) out.push('');
-  return out;
+  const rest = i.photos.filter(p => p.q === q.id && !seen.has(p.id)).map(p => tok(p.id)).join(' ');
+  if (rest) { while (out.length && !out.at(-1).trim()) out.pop(); out.push(rest); }
+  return out.join('\n');
 }
-const join = l => l.map(x => Array.isArray(x) ? x.map(id => `{{${id}}}`).join('\n') : x).join('\n');
-/* วางรูปใต้บรรทัดที่เคอร์เซอร์อยู่ ถ้าตรงนั้นมีรูปอยู่แล้วให้เรียงข้างกัน คืนลำดับของข้อความที่อยู่ถัดจากรูป */
-function insertPic(i, q, id, at) {
-  const l = parts(i, q), n = Math.min(at.seg, l.length - 1), t = l[n], end = t.indexOf('\n', Math.min(at.pos, t.length)); let next = n;
-  if (n && (at.pos === 0 || !t.trim())) l[n - 1].push(id);
-  else if (end < 0 && l[n + 1]) { l[n + 1].push(id); next = n + 2; }
-  else { l.splice(n, 1, end < 0 ? t : t.slice(0, end), [id], end < 0 ? '' : t.slice(end + 1)); next = n + 2; }
-  q.a = join(l);
-  return next;
-}
+const SIZES = { s: 'เล็ก', m: 'กลาง', l: 'ใหญ่', f: 'เต็มกว้าง' };
+const picHtml = (i, id) => { const p = i.photos.find(x => x.id === id); return p && `<span class="pf ${p.size || 'm'}"><button data-act="photo" data-photo="${esc(id)}" data-cap="${esc(p.cap)}">กำลังโหลดรูป…</button>${p.cap ? `<small>${esc(p.cap)}</small>` : ''}</span>`; };
+/* ข้อความ → เนื้อในช่องพิมพ์ */
+const editText = (i, t) => esc(t).replace(PICS, (k, id) => { const p = i.photos.find(x => x.id === id); return p ? `<img class="pi ${p.size || 'm'}" data-act="photo" data-pi="${esc(id)}"${urls[id] ? ` src="${urls[id]}"` : ''} alt="${esc(p.cap || 'รูป')}" title="${esc(p.cap || 'แตะเพื่อปรับขนาดหรือแก้รูป')}">` : k; }).replace(/\n/g, '<br>');
 const picFig = (i, id, edit) => { const n = i.photos.findIndex(p => p.id === id), p = i.photos[n]; return `<figure><button class="ph" data-act="photo" data-photo="${esc(p.id)}" data-cap="${esc(p.cap)}">กำลังโหลดรูป…</button>${p.cap || edit ? `<figcaption>${esc(p.cap)}${edit ? `<button class="link" data-act="photo" data-pic="${esc(p.id)}">แก้รูป</button><button class="link" data-act="delphoto" data-n="${n}">ลบ</button>` : ''}</figcaption>` : ''}</figure>`; };
-const picRow = (i, ids, edit) => `<div class="photos row">${ids.map(id => picFig(i, id, edit)).join('')}</div>`;
-const bodyHtml = (i, q, at) => parts(i, q).map((x, k) => Array.isArray(x) ? picRow(i, x) : at ? `<div class="rs" data-rs="${k}">${rich(x, true)}</div>` : rich(x)).join('');
+const bodyHtml = (i, q, at) => { const h = rich(bodyText(i, q), at, i); return at && h ? `<div class="rs">${h}</div>` : h; };
 
 const meta = i => [S.sec === 'misc' ? '' : S.sec !== 'topic' ? topicName(i.topic) : i.topic !== S.id && nameIn('topic', i.topic), i.type === 'case' ? [S.sec !== 'conf' && nameIn('conf', kindId(i)), thDate(i.date)].filter(Boolean).join(' · ') : (i.tags || []).join(', '),
   i.qs.some(isQ) && `${i.qs.filter(isQ).length} คำถาม`, i.photos.length && `${i.photos.length} รูป`].filter(Boolean).join(' · ');
@@ -409,9 +402,8 @@ const qeHtml = (q, n) => {
   const head = q.lv === HEAD, tools = `<button class="bin" data-act="delq" data-n="${n}" aria-label="ลบกล่อง" title="ลบกล่อง"></button><i class="hd"></i>`;
   const name = (t, ph) => `<textarea class="in" rows="1" data-q="${n}" data-k="q" placeholder="${ph}" aria-label="${t}">${esc(q.q)}</textarea>`;
   if (q.lv === PART) return `<div class="qe part unit" data-id="${esc(q.id)}" data-v="${esc(q.id)}"><div class="ln">${name('ชื่อส่วน', 'ชื่อส่วน เช่น General')}${tools}</div></div>`;
-  const l = parts(cur(), q);
   return `<div class="qe unit" data-id="${esc(q.id)}" data-v="${esc(q.id)}"><div class="ln"><button class="kind${head ? '' : ' q'}" data-act="boxkind" data-n="${n}" aria-label="${head ? 'เปลี่ยนเป็นคำถาม' : 'เปลี่ยนเป็นหัวข้อ'}">${head ? 'หัวข้อ' : 'Q'}</button>${name(head ? 'ชื่อหัวข้อ' : 'คำถาม', (head ? 'ชื่อหัวข้อ' : 'คำถาม') + ' แล้วกด Enter')}${tools}</div>
-  <div class="body">${l.map((x, k) => Array.isArray(x) ? picRow(cur(), x, true) : `<textarea class="in" rows="1" data-q="${n}" data-k="a" data-seg="${k}" placeholder="${l.length > 1 ? '' : head ? 'เนื้อหา ขึ้นต้นด้วย - เพื่อทำ bullet' : 'คำตอบ คือสิ่งที่จะจด'}" aria-label="${head ? 'เนื้อหา' : 'คำตอบ'}">${esc(x)}</textarea>`).join('')}</div>
+  <div class="body"><note-text class="in ce" data-q="${n}" data-k="a" data-ph="${head ? 'เนื้อหา ขึ้นต้นด้วย - เพื่อทำ bullet' : 'คำตอบ คือสิ่งที่จะจด'}" aria-label="${head ? 'เนื้อหา' : 'คำตอบ'}">${editText(cur(), q.a)}</note-text></div>
   ${head ? '' : `<select class="in" data-q="${n}" data-k="lv" aria-label="ใช้กับใคร">${Object.entries(LV).map(([k, v]) => `<option value="${k}"${q.lv === k ? ' selected' : ''}>${k === 'me' ? v : 'ไว้ถาม ' + v}</option>`).join('')}</select>`}</div>`;
 };
 const toolHtml = () => `<div class="tb" role="toolbar" aria-label="จัดรูปแบบ">${[['bullet', '•', 'bullet'], ['in', '⇥', 'เพิ่มชั้น'], ['out', '⇤', 'ลดชั้น'], ['bold', '<b>B</b>', 'ตัวหนา'], ...MARKS.map(m => [m, m, 'ติดเครื่องหมาย ' + m])].map(([v, t, l]) => `<button class="chip" data-act="fmt" data-v="${v}" aria-label="${l}" title="${l}">${t}</button>`).join('')}<label class="chip" title="หรือวางด้วย Ctrl+V / ⌘V">+ รูป<input id="file" type="file" accept="image/*" multiple hidden></label>${sizeHtml()}</div>`;
@@ -419,7 +411,7 @@ const fullText = () => S.full ? '⤡ ย่อ' : '⤢ เต็มจอ';
 function editHtml(i) {
   const isCase = i.type === 'case';
   const area = (k, l, r, p) => `<label class="f">${l}<textarea class="in" data-k="${k}" rows="${r}" placeholder="${p}">${esc(i[k])}</textarea></label>`;
-  const qa = `${isCase ? '<h2>หัวข้อและคำถาม</h2>' : ''}<div id="qs" class="own" data-sec="qs">${i.qs.map(qeHtml).join('')}</div><div class="two three"><button class="btn" data-act="addq" data-v="h">+ หัวข้อ</button><button class="btn" data-act="addq" data-v="q">+ Q</button><button class="btn" data-act="addq" data-v="s">+ แบ่งส่วน</button></div><p class="muted">Tab เพิ่มชั้น, Shift+Tab ลดชั้น, Ctrl/⌘+Enter ขึ้นกล่องใหม่, Ctrl/⌘+V วางรูปใต้บรรทัดที่พิมพ์อยู่</p>`;
+  const qa = `${isCase ? '<h2>หัวข้อและคำถาม</h2>' : ''}<div id="qs" class="own" data-sec="qs">${i.qs.map(qeHtml).join('')}</div><div class="two three"><button class="btn" data-act="addq" data-v="h">+ หัวข้อ</button><button class="btn" data-act="addq" data-v="q">+ Q</button><button class="btn" data-act="addq" data-v="s">+ แบ่งส่วน</button></div><p class="muted">Tab เพิ่มชั้น, Shift+Tab ลดชั้น, Ctrl/⌘+Enter ขึ้นกล่องใหม่, Ctrl/⌘+V วางรูปตรงที่เคอร์เซอร์อยู่ แล้วเลื่อนรูปด้วย spacebar กับ Enter ได้</p>`;
   const tags = [...new Set([...TAGS, ...live('note').flatMap(x => x.tags || [])])];
   return `<div class="head"><input class="title" data-k="title" placeholder="${isCase ? 'ชื่อเคส' : 'ชื่อเรื่อง'}" aria-label="ชื่อเรื่อง" value="${esc(i.title)}"><button class="sync" data-act="settings">${syncText()}</button><button class="chip wideonly" data-act="full">${fullText()}</button><button class="link" data-act="done">เสร็จ</button></div>
   <details class="meta"${S.meta ? ' open' : ''}><summary><span id="about">${esc(about(i) || 'ยังไม่ระบุ Topic')}</span> <b>แก้รายละเอียด</b></summary>
@@ -510,13 +502,26 @@ async function addPic(file, item, t) {
   try { c = await shrink(u); } catch (e) { throw new Error('เปิดไฟล์รูปนี้ไม่ได้ ลองบันทึกเป็น JPG หรือ PNG'); } finally { URL.revokeObjectURL(u); }
   const id = await holdPic(await save(c)), i = S.items[item];
   if (!i || i.deleted) return;
-  const at = S.edit && S.open === item && spot(t && !t.isConnected ? lastT : t), n = at ? i.qs.findIndex(q => q.id === at.box) : -1, seg = n < 0 ? 0 : insertPic(i, i.qs[n], id, at);
-  i.photos.push(n < 0 ? { id, cap: '' } : { id, cap: '', q: at.box }); touch(i);
-  if (S.open !== item) return;
-  repaint();
-  const next = n < 0 ? null : document.querySelector(`[data-q="${n}"][data-seg="${seg}"]`); // เคอร์เซอร์อยู่หลังรูป วางรูปถัดไปแล้วจะเรียงข้างกัน
-  if (next) { next.focus({ preventScroll: true }); next.setSelectionRange(0, 0); next.scrollIntoView({ block: 'nearest' }); }
-  else toast('เพิ่มรูปไว้ท้าย note แล้ว');
+  const here = S.edit && S.open === item ? spot(t && !t.isConnected ? lastT : t) : null;
+  i.photos.push(here ? { id, cap: '', q: i.qs[+here.dataset.q].id } : { id, cap: '' });
+  if (here) return put(here, here.selectionStart, here.selectionEnd, tok(id)); // พิมพ์รูปลงไปเหมือนตัวอักษร Ctrl+Z จึงใช้ได้
+  touch(i); if (S.open !== item) return;
+  repaint(); toast('เพิ่มรูปไว้ท้าย note แล้ว');
+}
+function removePic(i, p) {
+  if (!confirm('ลบรูปนี้? ไฟล์จะไปอยู่ในถังขยะของ Google Drive')) return false;
+  dropPic(i, p.id); touch(i); trashPic(p.id); if (p.old) trashPic(p.old);
+  return true;
+}
+/* ออกจากหน้าแก้ไข: รูปที่ถูกลบออกจากข้อความแล้วไปถังขยะ ส่วนรูปที่ย้ายกล่องจำกล่องใหม่ (ระหว่างแก้ไขยัง Ctrl+Z ได้) */
+function tidyPics(i) {
+  let n = 0;
+  for (const p of [...i.photos]) {
+    if (!p.q || !i.qs.some(q => q.id === p.q)) continue;
+    const q = i.qs.find(x => (x.a || '').includes(tok(p.id)));
+    if (q) { if (p.q !== q.id) { p.q = q.id; n++; } } else { dropPic(i, p.id); trashPic(p.id); if (p.old) trashPic(p.old); n++; }
+  }
+  if (n) touch(i);
 }
 const picOf = () => { const i = pic && S.items[pic.item]; return i && i.photos.find(p => p.id === pic.id); };
 async function openPic(id) {
@@ -524,7 +529,8 @@ async function openPic(id) {
   if (!i) return;
   const u = await photoUrl(id); pic = { item: i.id, id }; const cap = picOf().cap || '';
   $('#modal').innerHTML = `<div class="inner viewer"><div class="head"><button class="link" data-act="closemodal">ปิด</button><h1>รูป</h1><button class="btn" data-act="retouch">ครอบ / ปิดดำ</button></div>
-  <label class="f">คำอธิบายรูป<input class="in" id="cap" value="${esc(cap)}" placeholder="ไม่ใส่ก็ได้"></label><div class="zoom"><img src="${u}" alt="${esc(cap || 'รูปประกอบ')}" title="แตะเพื่อขยาย"></div></div>`;
+  <label class="f">คำอธิบายรูป<input class="in" id="cap" value="${esc(cap)}" placeholder="ไม่ใส่ก็ได้"></label>
+  <div class="chips">${picOf().q ? '<span class="muted">ขนาดใน note</span>' + Object.entries(SIZES).map(([k, v]) => `<button class="chip" data-act="picsize" data-v="${k}" aria-pressed="${(picOf().size || 'm') === k}">${v}</button>`).join('') : ''}<button class="link" data-act="droppic">ลบรูป</button></div><div class="zoom"><img src="${u}" alt="${esc(cap || 'รูปประกอบ')}" title="แตะเพื่อขยาย"></div></div>`;
   $('.zoom img').onclick = zoomPic;
 }
 /* แตะเพื่อดูขนาดจริง โดยจุดที่แตะอยู่กลางจอ แตะอีกครั้งเพื่อกลับ */
@@ -607,6 +613,7 @@ const empty = i => ![i.title, i.src, i.practical, i.content].some(t => t && t.tr
 function leave() { // รายการที่เปิดใหม่แต่ไม่ได้พิมพ์อะไร ไม่ต้องเก็บ
   const i = cur();
   if (i && S.edit) {
+    if (i.inline) tidyPics(i);
     const n = i.qs.length; i.qs = i.qs.filter(q => q.q.trim() || q.a.trim() || i.photos.some(p => p.q === q.id));
     if (empty(i) && !i.rev && !S.busy) { delete S.items[i.id]; delete S.dirty[i.id]; persist(); }
     else if (n !== i.qs.length) touch(i);
@@ -661,7 +668,7 @@ const ACT = {
   done() { const id = S.open; leave(); if (S.items[id]) repaint(); else { S.open = null; render(); } sync(); },
   new() {
     leave(); S.home = false;
-    const c = S.sec === 'conf', i = { id: uid(), rev: 0, type: c ? 'case' : 'note', title: '', content: '', photos: [], qs: c ? [] : [blankQ('', HEAD)], edited: Date.now() };
+    const c = S.sec === 'conf', i = { id: uid(), rev: 0, type: c ? 'case' : 'note', title: '', content: '', photos: [], inline: true, qs: c ? [] : [blankQ('', HEAD)], edited: Date.now() };
     if ((S.sec === 'topic' || S.sec === 'misc') && topicName(S.id)) i.topic = S.id;
     Object.assign(i, c ? { kind: S.id === 'none' ? (lists().conf[0] || {}).id || '' : S.id, date: today() } : { practical: '', tags: S.tag ? [S.tag] : [] });
     S.items[i.id] = i; S.open = i.id; S.edit = true; S.meta = false; render();
@@ -691,11 +698,11 @@ const ACT = {
     toast(`ได้ ${got.length} คำถาม ตั้งเป็นระดับ Resident ไว้ก่อน`);
   },
   delphoto(b) {
-    const i = cur(), p = i.photos[+b.dataset.n];
-    if (!confirm('ลบรูปนี้? ไฟล์จะไปอยู่ในถังขยะของ Google Drive')) return;
-    dropPic(i, p.id); touch(i); repaint(); trashPic(p.id); if (p.old) trashPic(p.old);
+    if (removePic(cur(), cur().photos[+b.dataset.n])) repaint();
   },
-  photo(b) { openPic(b.dataset.photo || b.dataset.pic).catch(e => toast(e.message === 'no drive' ? 'ต่อ Google Drive ก่อนเปิดรูป' : e.message)); },
+  photo(b) { openPic(b.dataset.photo || b.dataset.pic || b.dataset.pi).catch(e => toast(e.message === 'no drive' ? 'ต่อ Google Drive ก่อนเปิดรูป' : e.message)); },
+  picsize(b) { const p = picOf(); if (!p) return; p.size = b.dataset.v; touch(S.items[pic.item]); document.querySelectorAll('[data-act=picsize]').forEach(x => x.setAttribute('aria-pressed', x === b)); },
+  droppic() { const i = S.items[pic.item], p = picOf(); if (p && removePic(i, p)) closeModal(); },
   retouch() { retouch().catch(e => toast(e.message)); }, savepic,
   quizthis() { S.quiz.src = 'item:' + S.open; S.sec = 'quiz'; S.id = ''; S.open = null; S.home = false; deal(); render(); },
   show() { S.quiz.show = true; repaint(); },
@@ -792,13 +799,12 @@ document.addEventListener('click', e => { if (skipClick) return;
   if (S.renaming && !e.target.closest('.editing, .askdel')) { S.renaming = ''; setTimeout(() => { if ((f || $('.askdel') || {}).isConnected) repaint(); }); } // แตะที่อื่น = เสร็จ
   const b = e.target.closest('[data-act]'); if (b && !b.disabled) ACT[b.dataset.act](b); });
 document.addEventListener('input', e => {
-  const t = e.target;
+  const t = e.target; if (t.matches('.ce')) t.fresh();
   if (t.id === 'find') { S.find = t.value; $('#rows').innerHTML = rowsHtml(); return; }
   if (t.id === 'cap') { const p = picOf(); if (p) { p.cap = t.value.trim(); touch(S.items[pic.item]); } return; }
   if (!S.edit || !t.dataset.k) return;
   const i = cur();
-  if (t.dataset.seg !== undefined) { const q = i.qs[+t.dataset.q], l = parts(i, q); l[+t.dataset.seg] = t.value; q.a = join(l); }
-  else if (t.dataset.q !== undefined) i.qs[+t.dataset.q][t.dataset.k] = t.value; else i[t.dataset.k] = t.value;
+  if (t.dataset.q !== undefined) i.qs[+t.dataset.q][t.dataset.k] = t.value; else i[t.dataset.k] = t.value;
   if ($('#about')) $('#about').textContent = about(i) || 'ยังไม่ระบุ Topic';
   if (t.matches('.qe textarea')) grow(t);
   touch(i);
@@ -822,7 +828,7 @@ document.addEventListener('keydown', e => {
 /* วางรูปจากคลิปบอร์ดได้ทุกที่ในหน้า note หรือเคสที่เปิดอยู่ ถ้ามีข้อความมาด้วย (เช่นจาก Word) ช่องพิมพ์จะได้ข้อความตามปกติ */
 document.addEventListener('paste', e => {
   const d = e.clipboardData, f = d ? [...d.files].filter(x => x.type.startsWith('image/')) : [];
-  if (!f.length || (e.target.matches && e.target.matches('input, textarea') && d.getData('text/plain').trim())) return;
+  if (!f.length || (e.target.matches && e.target.closest('input, textarea, .ce') && d.getData('text/plain').trim())) return;
   e.preventDefault();
   if ($('#modal').firstChild) return;
   if (!S.open) return toast('เปิด note ที่จะใส่รูปก่อน แล้วค่อยวาง');
@@ -830,17 +836,86 @@ document.addEventListener('paste', e => {
 });
 /* ---------- พิมพ์ในกล่อง: bullet, ชั้น, เครื่องหมาย ---------- */
 let lastT = null; // ช่องที่พิมพ์ล่าสุด ปุ่มบนแถบเครื่องมือทำงานกับช่องนี้
-const isBody = t => t.matches('textarea[data-seg], textarea[data-k=content]');
-function spot(t) {
-  const c = t && t.isConnected && t.closest && t.closest('.qe');
-  if (!c || c.matches('.part')) return null;
-  if (t.dataset.seg !== undefined) return { box: c.dataset.id, seg: +t.dataset.seg, pos: t.selectionStart };
-  return { box: c.dataset.id, seg: Infinity, pos: Infinity };
+const FIELD = '.qe textarea, .ce, textarea[data-k=content]', isBody = t => t.matches('.ce, textarea[data-k=content]');
+/* ช่องเนื้อหาของกล่องที่เคอร์เซอร์อยู่ ซึ่งวางรูปได้ */
+function spot(t) { const c = t && t.isConnected && t.closest && t.closest('.qe'); return c ? c.querySelector('.ce') : null; }
+/* ช่องพิมพ์ที่มีรูปปนกับตัวอักษรได้ ใช้จากโค้ดอื่นเหมือน textarea: value, selectionStart, setSelectionRange นับตำแหน่งตามต้นฉบับที่มี {{id}} */
+const NODEVAL = n => n.nodeType === 3 ? n.data.replace(/\u00a0/g, ' ') : n.nodeName === 'BR' ? '\n' : n.nodeName === 'IMG' ? (n.dataset.pi ? tok(renamed[n.dataset.pi] || n.dataset.pi) : '') : null;
+function domText(root) {
+  let out = '';
+  for (const n of root.childNodes) { const v = NODEVAL(n); if (v !== null) out += v; else { if (/^(DIV|P)$/.test(n.nodeName) && out && !out.endsWith('\n')) out += '\n'; out += domText(n); } }
+  return out;
 }
+customElements.define('note-text', class extends HTMLElement {
+  connectedCallback() { this.contentEditable = 'true'; this.setAttribute('role', 'textbox'); this.setAttribute('aria-multiline', 'true'); this.pad(); this.fresh(); }
+  pad() { if (this.lastChild && this.lastChild.nodeName === 'BR') this.append(document.createElement('br')); } // บรรทัดว่างท้ายสุดต้องมี br เกินมาหนึ่งตัวจึงมองเห็น
+  fresh() { this.classList.toggle('void', !this.value); }
+  get value() { return domText(this).replace(/\n$/, ''); }
+  range() { const s = getSelection(); return s.rangeCount && this.contains(s.getRangeAt(0).startContainer) && this.contains(s.getRangeAt(0).endContainer) ? s.getRangeAt(0) : null; }
+  offset(node, k) { const g = document.createRange(); g.setStart(this, 0); g.setEnd(node, k); return Math.min(domText(g.cloneContents()).length, this.value.length); }
+  keep() { const g = this.range(); if (g) this.sel = [this.offset(g.startContainer, g.startOffset), this.offset(g.endContainer, g.endOffset)]; return this.sel || [this.value.length, this.value.length]; }
+  get selectionStart() { return this.keep()[0]; }
+  get selectionEnd() { return this.keep()[1]; }
+  point(pos) {
+    const w = document.createTreeWalker(this, 5); let n;
+    while ((n = w.nextNode())) {
+      const v = NODEVAL(n); if (v === null) continue;
+      if (n.nodeType === 3) { if (pos <= v.length) return [n, pos]; } else if (pos <= 0) return [n.parentNode, [...n.parentNode.childNodes].indexOf(n)];
+      pos -= v.length;
+    }
+    return [this, this.childNodes.length];
+  }
+  setSelectionRange(a, b) { const g = document.createRange(); g.setStart(...this.point(a)); g.setEnd(...this.point(b)); const s = getSelection(); s.removeAllRanges(); s.addRange(g); this.sel = [a, b]; }
+  insert(from, to, text) {
+    const v = this.value, want = v.slice(0, from) + text + v.slice(to), end = to === v.length && !domText(this).endsWith('\n');
+    if (text === '\n') document.execCommand('insertLineBreak');
+    else if (!/\n|\{\{/.test(text)) document.execCommand('insertText', false, text);
+    else document.execCommand('insertHTML', false, editText(cur(), text) + (end && text.endsWith('\n') ? '<br>' : ''));
+    if (this.value !== want) { this.innerHTML = editText(cur(), want); this.pad(); this.dispatchEvent(new Event('input', { bubbles: true })); } // browser แทรกไม่ตรง: วาดใหม่ตามต้นฉบับ
+    this.setSelectionRange(from + text.length, from + text.length); loadPhotos();
+  }
+});
+document.addEventListener('selectionchange', () => { const a = document.activeElement; if (a && a.matches('.ce')) a.keep(); });
+document.addEventListener('beforeinput', e => {
+  const t = e.target; if (!t.matches || !t.matches('.ce')) return;
+  if (e.inputType.startsWith('format')) e.preventDefault();
+  if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') { e.preventDefault(); put(t, t.selectionStart, t.selectionEnd, '\n'); }
+});
+/* คัดลอก ตัด วาง และลากในช่องพิมพ์: รูปไปกับข้อความได้ภายในแอป ส่วนแอปอื่นได้เฉพาะข้อความ */
+const OWN = 'text/x-cardio-note';
+function carry(d, text) { d.setData(OWN, text); d.setData('text/plain', text.replace(PICS, '')); }
+const carried = d => (d.getData(OWN) || d.getData('text/plain')).replace(/\r\n?/g, '\n');
+for (const k of ['copy', 'cut']) document.addEventListener(k, e => {
+  const t = e.target.closest && e.target.closest('.ce'); if (!t || t.selectionStart === t.selectionEnd) return;
+  e.preventDefault(); const a = t.selectionStart, b = t.selectionEnd; carry(e.clipboardData, t.value.slice(a, b));
+  if (k === 'cut') put(t, a, b, '');
+});
+document.addEventListener('paste', e => {
+  const t = e.target.closest && e.target.closest('.ce'); if (!t || e.defaultPrevented) return;
+  e.preventDefault(); const x = carried(e.clipboardData); if (x) put(t, t.selectionStart, t.selectionEnd, x);
+});
+let dragged = null; // { t, a, b } ช่วงที่กำลังลาก
+document.addEventListener('dragstart', e => {
+  const t = e.target.nodeType === 1 ? e.target.closest('.ce') : e.target.parentNode.closest('.ce'); if (!t) return;
+  let a = t.selectionStart, b = t.selectionEnd; const m = e.target;
+  if (m.nodeName === 'IMG') { a = t.offset(m.parentNode, [...m.parentNode.childNodes].indexOf(m)); b = a + NODEVAL(m).length; }
+  dragged = { t, a, b }; carry(e.dataTransfer, t.value.slice(a, b)); e.dataTransfer.effectAllowed = 'move';
+});
+document.addEventListener('dragend', () => { dragged = null; });
+document.addEventListener('dragover', e => { if (S.edit && e.target.closest && e.target.closest('.ce')) e.preventDefault(); });
+document.addEventListener('drop', e => {
+  const t = S.edit && e.target.closest && e.target.closest('.ce'); if (!t) return;
+  e.preventDefault(); const c = caretAt(e), files = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/')); let at = c && t.contains(c[0]) ? t.offset(...c) : t.value.length;
+  if (files.length) { t.focus({ preventScroll: true }); t.setSelectionRange(at, at); return addPics(files, t); }
+  const x = carried(e.dataTransfer), d = dragged; if (!x || (d && d.t === t && at >= d.a && at <= d.b)) return;
+  if (d) { put(d.t, d.a, d.b, ''); if (d.t === t && at > d.b) at -= d.b - d.a; }
+  put(t, at, at, x);
+});
 /* แทนข้อความผ่านคำสั่งของ browser เพื่อให้ Ctrl/⌘+Z ย้อนได้ */
 function put(t, from, to, text) {
   t.focus({ preventScroll: true }); t.setSelectionRange(from, to);
   if (from === to && !text) return;
+  if (t.insert && text) return t.insert(from, to, text);
   if (!document.execCommand(text ? 'insertText' : 'delete', false, text)) { t.setRangeText(text, from, to, 'end'); t.dispatchEvent(new Event('input', { bubbles: true })); }
 }
 function format(t, what) {
@@ -861,12 +936,12 @@ function format(t, what) {
   const end = from + now.join('\n').length;
   if (a === b) { const p = Math.max(from, a + now[0].length - old[0].length); t.setSelectionRange(p, p); } else t.setSelectionRange(from, end);
 }
-document.addEventListener('focusin', e => { if (e.target.matches('.qe textarea, textarea[data-k=content]')) lastT = e.target; });
+document.addEventListener('focusin', e => { if (e.target.matches(FIELD)) lastT = e.target; });
 document.addEventListener('mousedown', e => { if (e.target.closest('.tb')) e.preventDefault(); }); // กดปุ่มแล้วเคอร์เซอร์อยู่ที่เดิม
 /* กล่อง: Enter ที่บรรทัดแรกไปที่เนื้อหา, Ctrl/⌘+Enter ขึ้นกล่องใหม่แบบเดียวกัน, วางข้อความหลายบรรทัดในหัวข้อที่ว่างจะแยกให้เอง */
 document.addEventListener('keydown', e => {
   const t = e.target;
-  if (e.isComposing || e.keyCode === 229 || !t.matches('.qe textarea, textarea[data-k=content]')) return;
+  if (e.isComposing || e.keyCode === 229 || !t.matches(FIELD)) return;
   const mod = e.ctrlKey || e.metaKey;
   if (e.key === 'Enter' && mod && t.closest('.qe')) { e.preventDefault(); const n = +t.dataset.q; return ACT.addq({ dataset: { v: isAsk(cur().qs[n]) ? 'q' : HEAD }, at: n + 1 }); }
   if (mod && !e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); return format(t, 'bold'); }
@@ -893,19 +968,23 @@ document.addEventListener('paste', e => {
 /* ตำแหน่งในต้นฉบับของตัวอักษรที่ n ที่มองเห็นในบรรทัด (** ของตัวหนามองไม่เห็น) */
 function rawPos(raw, n) {
   const hide = new Set(); for (const m of raw.matchAll(/\*\*(.+?)\*\*/g)) [0, 1, m[0].length - 2, m[0].length - 1].forEach(k => hide.add(m.index + k));
-  let p = 0; for (; p < raw.length; p++) { if (hide.has(p)) continue; if (!n--) break; }
+  let p = 0; for (; p < raw.length; p++) { if (hide.has(p)) continue; if (!n--) break; const k = /^\{\{[\w-]+\}\}/.exec(raw.slice(p)); if (k) p += k[0].length - 1; }
   return p;
 }
+const caretAt = e => { const c = document.caretPositionFromPoint ? document.caretPositionFromPoint(e.clientX, e.clientY) : document.caretRangeFromPoint(e.clientX, e.clientY); return c && (c.offsetNode ? [c.offsetNode, c.offset] : [c.startContainer, c.startOffset]); };
+/* จำนวนตัวอักษรที่เห็น โดยรูปนับเป็นหนึ่งตัว */
+const seen = n => n.nodeType === 3 ? n.data.length : n.nodeType === 1 && n.matches('.pf') ? 1 : [...n.childNodes].reduce((k, x) => k + seen(x), 0);
 /* คืน { at, n } ของบรรทัดที่คลิกในกรอบ el หรือ null ถ้าไม่ได้คลิกบนข้อความ */
 function hitText(e, el) {
-  const c = document.caretPositionFromPoint ? document.caretPositionFromPoint(e.clientX, e.clientY) : document.caretRangeFromPoint(e.clientX, e.clientY);
-  const node = c && (c.offsetNode || c.startContainer), off = c && (c.offsetNode ? c.offset : c.startOffset);
-  if (!node || node.nodeType !== 3 || !el.contains(node)) return null;
+  const [node, off] = caretAt(e) || [];
+  if (el.closest('.note') && e.target.matches('.nl')) return { at: +e.target.dataset.at, n: 0, rs: true };
+  if (!node || node.nodeType !== 3 || !el.contains(node) || node.parentNode.closest('.pf')) return null;
   const line = node.parentNode.closest('[data-at]') || el, g = document.createRange(); g.setStart(line, 0); g.setEnd(node, off);
-  return { at: +line.dataset.at || 0, n: line === el ? off : g.toString().length, rs: node.parentNode.closest('.rs') };
+  return { at: +line.dataset.at || 0, n: line === el ? off : seen(g.cloneContents()), rs: node.parentNode.closest('.rs') };
 }
 /* ความสูงจากขอบบนของช่องถึงบรรทัดที่เคอร์เซอร์อยู่ */
 function caretTop(t) {
+  if (t.matches('.ce')) { const g = t.range(), r = g && (g.getClientRects()[0] || (g.startContainer.nodeType === 1 && g.startContainer.childNodes[g.startOffset] || g.startContainer).getBoundingClientRect?.()); return r && r.height ? r.top - t.getBoundingClientRect().top : 0; }
   const s = getComputedStyle(t), d = document.createElement('div');
   for (const k of ['font', 'letterSpacing', 'lineHeight', 'padding', 'border', 'boxSizing', 'tabSize']) d.style[k] = s[k];
   Object.assign(d.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', width: t.offsetWidth + 'px' });
@@ -914,22 +993,22 @@ function caretTop(t) {
 }
 document.addEventListener('click', e => {
   const el = e.target, note = el.closest('.note.read');
-  if (skipClick || !note || S.edit || $('#modal').firstChild || el.closest('a, button, input, select, label, figure, .chips, .hd, [data-act]') || String(getSelection())) return;
+  if (skipClick || !note || S.edit || $('#modal').firstChild || el.closest('a, button, input, select, label, figure, .pf, .chips, .hd, [data-act]') || String(getSelection())) return;
   const unit = el.closest('.unit'), title = el.closest('summary, .unit.dv'), txt = el.closest('.txt');
   if (title && title.matches('summary') && (S.qview === 'list' || !e.detail)) return; // List: แตะหัวข้อเพื่อเปิดปิดเหมือนเดิม
   e.preventDefault();
-  const hit = hitText(e, title || txt || unit || note), y = e.clientY, id = unit && unit.dataset.v, rs = hit && hit.rs ? hit.rs.dataset.rs : '';
+  const hit = hitText(e, title || txt || unit || note), y = e.clientY, id = unit && unit.dataset.v;
   ACT.edit(); if (el.closest('.abt')) { S.meta = true; repaint(); }
   const box = id && [...document.querySelectorAll('.qe')].find(x => x.dataset.id === id);
   const t = el.closest('.abt') ? null : el.closest('h1') ? $('.title') : txt ? $('textarea[data-k=content]')
-    : title && box ? box.querySelector('[data-k=q]') : box ? (rs !== '' && box.querySelector(`[data-seg="${rs}"]`)) || [...box.querySelectorAll('[data-seg]')].at(-1)
-    : $('textarea[data-k=content]') || [...document.querySelectorAll('.qe textarea')].at(-1) || $('.title');
+    : title && box ? box.querySelector('[data-k=q]') : box ? box.querySelector('.ce')
+    : $('textarea[data-k=content]') || [...document.querySelectorAll('.qe textarea, .ce')].at(-1) || $('.title');
   if (!t) return;
   let p = t.value.length;
   if (hit && (title || el.closest('h1'))) p = hit.n;
   else if (hit && (txt || hit.rs)) p = hit.at + rawPos(t.value.slice(hit.at).split('\n')[0], hit.n);
   t.focus({ preventScroll: true }); t.setSelectionRange(p, p);
-  if (t.matches('textarea')) $('.note').scrollTop += t.getBoundingClientRect().top + caretTop(t) + 12 - y; // บรรทัดที่คลิกอยู่ที่เดิมบนจอ
+  if (t.matches('textarea, .ce')) $('.note').scrollTop += t.getBoundingClientRect().top + caretTop(t) + 12 - y; // บรรทัดที่คลิกอยู่ที่เดิมบนจอ
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.edit && !e.isComposing && e.target.closest('.note') && !$('#modal').firstChild) ACT.done(); });
 document.addEventListener('toggle', e => { // จำข้อที่เปิดปิดไว้ การวาดหน้าใหม่จึงไม่เปลี่ยนสิ่งที่กำลังอ่าน
