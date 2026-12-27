@@ -108,6 +108,8 @@ figcaption{font-size:0.9375rem;color:var(--sub);margin-top:4px;display:flex;gap:
 .vbar{display:flex;gap:10px;align-items:center;margin-top:10px}.vbar .in{flex:1;min-width:120px}.vbar .chips{margin:0;flex-wrap:nowrap;align-items:center}.vbar :is(.chip,.link){white-space:nowrap}
 @media(max-width:760px){.vbar{flex-direction:column;align-items:stretch}.vbar .in{flex:none}.vbar .chips{flex-wrap:wrap}.zoom,.zoom img{max-height:calc(100dvh - 300px)}.viewer{width:100%}}
 .more,.vhide{display:none}
+.nth{position:absolute;z-index:1;left:18px;top:18px;padding:3px 11px;border-radius:14px;background:rgb(10 14 28/.62);color:#fff;font-size:.875rem;pointer-events:none}
+.step{position:absolute;z-index:1;top:calc((100% - 110px)/2 - 22px);width:44px;height:44px;border-radius:50%;background:rgb(10 14 28/.62);color:#fff;text-align:center;font-size:26px;line-height:40px;padding:0}.prev{left:18px}.next{right:18px}
 /* iPhone: รูปเต็มจอ ปุ่มอื่นอยู่หลังปุ่ม ⋯ */
 @media(hover:none) and (max-width:600px),(hover:none) and (max-height:500px){
  #modal:has(.zoom){display:block;padding:0;overflow:hidden;background:#000}:root:has(.zoom) #edge{background-color:#000}
@@ -117,6 +119,7 @@ figcaption{font-size:0.9375rem;color:var(--sub);margin-top:4px;display:flex;gap:
  .viewer .x,.more{background:rgb(70 74 84/.72);color:#fff}.viewer .x{width:44px;height:44px;top:calc(env(safe-area-inset-top,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 14px)}
  .more{display:grid;place-items:center;position:absolute;z-index:1;width:44px;height:44px;padding:0;border-radius:50%;font-size:22px;font-weight:700;right:calc(env(safe-area-inset-right,0px) + 14px);bottom:calc(env(safe-area-inset-bottom,0px) + 14px)}
  .viewer:has(.zoom) .vopts{display:none;position:absolute;z-index:2;left:0;right:0;bottom:var(--lift,0px);max-height:calc(100% - var(--lift,0px));overflow:auto;box-sizing:border-box;background:var(--card);border-radius:18px 18px 0 0;padding:8px 16px calc(env(safe-area-inset-bottom,0px) + 14px)}.viewer.menu .vopts{display:block}
+ .step{display:none}.nth{background:rgb(70 74 84/.72);top:calc(env(safe-area-inset-top,0px) + 20px);left:calc(env(safe-area-inset-left,0px) + 16px)}
  .vhide{display:block;float:right}.menu .more{display:none}.vopts .vfile{margin:4px 0 0}
 }
 @media(hover:none) and (max-height:500px){.viewer:has(.zoom) .vopts{left:auto;top:0;width:calc(400px + env(safe-area-inset-right,0px));padding-right:calc(env(safe-area-inset-right,0px) + 16px);border-radius:18px 0 0 18px}.vopts .vbar{flex-direction:column;align-items:stretch}.vopts .vbar .in{flex:none}.vopts .vbar .chips{flex-wrap:wrap}}
