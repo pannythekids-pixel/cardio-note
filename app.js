@@ -610,6 +610,9 @@ function seeCaret() {
 document.addEventListener('selectionchange', () => { if (kbH && getSelection().isCollapsed) requestAnimationFrame(seeCaret); });
 document.addEventListener('focusin', e => { if (kbH && e.target.matches('input,textarea,select,.ce')) keyboard(); });
 if (vv) { vv.addEventListener('resize', keyboard); vv.addEventListener('scroll', keyboard); }
+/* หน้าเว็บเองไม่มีอะไรให้เลื่อน ถ้า iOS ดันขึ้นไป (เช่นหลังปิดคีย์บอร์ดหรือรูป) ให้กลับมาที่เดิม ไม่เช่นนั้นแถบบนหายและแตะปุ่มไม่ตรง */
+function atTop() { if (scrollY && !document.documentElement.classList.contains('kb') && !(vv && vv.scale > 1.05)) scrollTo(0, 0); }
+addEventListener('scroll', atTop); document.addEventListener('touchstart', atTop, { passive: true, capture: true });
 const regrow = () => document.querySelectorAll('.qe textarea').forEach(grow);
 /* ช่อง Q&A สูงตามข้อความ */
 function grow(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
@@ -797,7 +800,7 @@ async function savepic() {
   } catch (e) { if (ed) { ed.saving = false; $('#up').disabled = false; } toast(e.message); }
 }
 function closeModal() {
-  const was = pic; $('#modal').innerHTML = ''; ed = pic = null; noZoom(); if (!was) return;
+  const was = pic; $('#modal').innerHTML = ''; ed = pic = null; setTimeout(noZoom, 700); atTop(); if (!was) return;
   if (was.changed) repaint(); else placePick();
   const c = was.back && S.edit && [...document.querySelectorAll('.ce')].find(x => ((x.closest('.qe') || x).dataset.id || JOT) === was.back.box);
   if (c) { c.focus({ preventScroll: true }); const p = Math.min(was.back.at, c.value.length); c.setSelectionRange(p, p); } // กลับไปพิมพ์ต่อที่เดิม
@@ -836,6 +839,13 @@ for (const k of ['touchend', 'touchcancel']) $('#modal').addEventListener(k, e =
   if (!pinch) return; const m = $('.zoom img'); pinch = null; if (!m) return;
   if (m.getBoundingClientRect().width / m.offsetWidth < 1.05) unpinch(); else if (e.touches.length && onPic(e)) startPinch(e.touches);
 });
+/* ปุ่มบนรูปทำงานตอนยกนิ้วเลย ไม่รอ click ของ iOS ซึ่งบางครั้งไม่มา */
+let tapOn = null;
+$('#modal').addEventListener('touchstart', e => { const b = e.touches.length === 1 && $('.zoom') && e.target.closest('.x, .more, .vhide'), t = e.touches[0]; tapOn = b ? { b, x: t.clientX, y: t.clientY } : null; }, { passive: true });
+$('#modal').addEventListener('touchend', e => {
+  const o = tapOn, t = e.changedTouches[0]; tapOn = null; if (!o || Math.hypot(t.clientX - o.x, t.clientY - o.y) > 12) return;
+  e.preventDefault(); ACT[o.b.dataset.act](o.b);
+}, { passive: false });
 /* iPhone: แตะรูปขณะเปิดเมนู = ซ่อนเมนู, เมนูอยู่เหนือคีย์บอร์ดเสมอเวลาพิมพ์คำอธิบาย */
 $('#modal').addEventListener('click', e => { if (e.target.closest('.zoom') && $('.viewer.menu')) ACT.picmenu(); });
 function liftMenu() { const o = $('.vopts'); if (o) o.style.setProperty('--lift', Math.max(0, $('#modal').clientHeight - vv.offsetTop - vv.height) + 'px'); }

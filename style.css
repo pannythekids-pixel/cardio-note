@@ -3,14 +3,14 @@
 :root[data-theme=dark]{color-scheme:dark;--bg:#0b1220;--card:#111a2b;--ink:#e8edf6;--sub:#a3afc4;--line:#26334a;--fill:#1c2840;--accent:#f0698a;--on:#e8edf6;--onink:#111a2b;
 --st:#12443b;--sti:#a9ecdc;--re:#1d3762;--rei:#bcd4ff;--fe:#432457;--fei:#e6c8f7}[data-theme=dark] .btn.pri{color:#1c0810}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%}
+html,body{margin:0;height:100%;overflow:hidden}
 body{background:var(--bg);color:var(--ink);font:1rem/1.6 -apple-system,BlinkMacSystemFont,"Sukhumvit Set","Noto Sans Thai","IBM Plex Sans Thai",Loma,"Segoe UI",sans-serif;overflow-wrap:anywhere}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;padding:0;text-align:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#app{display:flex;flex-direction:column;height:100dvh}
+#app{display:flex;flex-direction:column;position:fixed;inset:0} /* ตรึงไว้กับจอ iOS จึงดันทั้งหน้าขึ้นไม่ได้ */
 /* คีย์บอร์ดเปิดอยู่: ย่อแอปให้พอดีส่วนที่มองเห็น แถบบนจึงไม่ถูกดันออกนอกจอ */
-.kb #app{position:relative;top:var(--kt);height:var(--kh)}.kb #edge{top:var(--kt)}
+.kb #app{top:var(--kt);bottom:auto;height:var(--kh)}.kb #edge{top:var(--kt)}
 main{flex:1;min-height:0;display:flex}
 .pane{flex:1;min-width:0;overflow:auto;background:var(--card);padding:calc(env(safe-area-inset-top) + 16px) 18px 40px}
 .pane,.tplist{overscroll-behavior:contain}html,body{overscroll-behavior:none}
@@ -111,6 +111,7 @@ figcaption{font-size:0.9375rem;color:var(--sub);margin-top:4px;display:flex;gap:
 /* iPhone: รูปเต็มจอ ปุ่มอื่นอยู่หลังปุ่ม ⋯ */
 @media(hover:none) and (max-width:600px),(hover:none) and (max-height:500px){
  #modal:has(.zoom){display:block;padding:0;overflow:hidden;background:#000}:root:has(.zoom) #edge{background-color:#000}
+ .viewer .x::after,.more::after{content:"";position:absolute;inset:-14px -14px -56px -44px}.more::after{inset:-56px -14px -48px -44px}
  .viewer:has(.zoom){position:absolute;inset:0;min-width:0;width:auto;padding:0;border-radius:0;background:none;box-shadow:none}
  .viewer .zoom{position:absolute;inset:0;max-height:none;display:grid;place-items:center;overflow:hidden}.viewer .zoom img{max-height:100dvh;border-radius:0}
  .viewer .x,.more{background:rgb(70 74 84/.72);color:#fff}.viewer .x{width:44px;height:44px;top:calc(env(safe-area-inset-top,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 14px)}
