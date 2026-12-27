@@ -579,8 +579,8 @@ function render() {
 }
 /* iPhone ซูมเข้าเองเมื่อแตะช่องที่ตัวอักษรเล็กกว่า 16px ปิดไว้เฉพาะตอนแก้ไข หน้าอื่นและตอนดูรูปยังใช้สองนิ้วซูมได้ */
 const vp = $('meta[name=viewport]'), vpBase = vp.content;
-function noZoom(on = S.edit && !$('.viewer')) { const c = vpBase + (on ? ',maximum-scale=1' : ''); if (vp.content !== c) vp.content = c; }
-document.addEventListener('touchstart', e => noZoom(S.edit && !$('.viewer') || (e.touches.length === 1 && !!e.target.closest('.note.read') && (!vv || vv.scale < 1.05))), { passive: true, capture: true }); // แตะข้อความตอนอ่านก็เริ่มแก้ไขได้
+function noZoom(on = S.edit && !$('.viewer') || !!$('.zoom')) { const c = vpBase + (on ? ',maximum-scale=1' : ''); if (vp.content !== c) vp.content = c; }
+document.addEventListener('touchstart', e => noZoom(S.edit && !$('.viewer') || !!$('.zoom') || (e.touches.length === 1 && !!e.target.closest('.note.read') && (!vv || vv.scale < 1.05))), { passive: true, capture: true }); // แตะข้อความตอนอ่านก็เริ่มแก้ไขได้
 document.addEventListener('touchend', () => setTimeout(noZoom, 700), { passive: true, capture: true });
 /* ชื่อเรื่องแบบย่อเมื่อเลื่อนลงไปแล้ว วัดไว้ก่อนว่าย่อแล้วเตี้ยลงเท่าไร จะได้ชดเชยไม่ให้ข้อความขยับ */
 let lost = 0;
@@ -693,8 +693,9 @@ async function fileInfo(note = '') {
   const small = await smaller(await shrink(m.src), n).catch(() => null);
   if (small && pic === me && !ed) { me.small = small; line(text + `<button class="chip" data-act="shrinkpic">ลดขนาดไฟล์ เหลือ ${mb(small.size)}</button>`); }
 }
-/* แตะเพื่อดูขนาดจริง โดยจุดที่แตะอยู่กลางจอ แตะอีกครั้งเพื่อกลับ */
+/* คลิกด้วยเมาส์เพื่อดูขนาดจริง โดยจุดที่คลิกอยู่กลางจอ คลิกอีกครั้งเพื่อกลับ (จอสัมผัสใช้สองนิ้วแทน) */
 function zoomPic(e) {
+  if (byTouch) return;
   const m = e.target, z = m.parentNode, r = m.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   const big = z.classList.toggle('big'); m.style.width = big ? Math.max(m.naturalWidth, r.width * 2) + 'px' : '';
   if (big) { z.scrollLeft = x * m.offsetWidth - z.clientWidth / 2; z.scrollTop = y * m.offsetHeight - z.clientHeight / 2; }
@@ -807,7 +808,37 @@ let pressed = null, swipe = null, byTouch = false;
 document.addEventListener('pointerdown', e => { pressed = e.target; byTouch = e.pointerType === 'touch'; }, true);
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && pressed === e.target && viewing()) closeModal(); });
 document.addEventListener('mousedown', e => { if (byTouch && e.target.matches('.pi')) e.preventDefault(); }); // แตะรูปบนมือถือไม่ต้องเปิดคีย์บอร์ด
-$('#modal').addEventListener('touchstart', e => { swipe = e.touches.length === 1 && !ed && viewing() && e.target.closest('.zoom:not(.big)') && (!window.visualViewport || visualViewport.scale < 1.05) ? { x: e.touches[0].clientX, y: e.touches[0].clientY, d: 0 } : null; }, { passive: true });
+/* จอสัมผัส: สองนิ้วซูมรอบจุดที่นิ้วอยู่ นิ้วเดียวเลื่อนรูปที่ซูมไว้ (pinch.s = กี่เท่าของขนาดพอดีจอ) */
+let pinch = null;
+const mid = l => l.length > 1 ? { x: (l[0].clientX + l[1].clientX) / 2, y: (l[0].clientY + l[1].clientY) / 2, d: Math.hypot(l[0].clientX - l[1].clientX, l[0].clientY - l[1].clientY) } : { x: l[0].clientX, y: l[0].clientY, d: 0 };
+const zoomed = () => !!$('.zoom.pinch');
+function unpinch() { const z = $('.zoom.pinch'); if (z) { z.classList.remove('pinch'); z.style.height = z.firstChild.style.transform = ''; } }
+/* จุด (u, v) ของรูปซึ่งนับเป็นสัดส่วน 0-1 ต้องอยู่ที่ตำแหน่ง x, y บนจอ โดยไม่ให้เกิดที่ว่างข้างรูป */
+function placePinch(k, u, v, x, y) {
+  const z = $('.zoom'), m = z.firstChild, w = m.offsetWidth, h = m.offsetHeight;
+  if (k <= 1) return unpinch();
+  z.classList.add('pinch'); z.scrollTop = z.scrollLeft = 0; z.style.height = Math.min(h * k, parseFloat(getComputedStyle(z).maxHeight)) + 'px';
+  const b = z.getBoundingClientRect(), fit = (at, size, from, room) => size <= room ? from + (room - size) / 2 : Math.min(from, Math.max(from + room - size, at));
+  m.style.transform = `translate(${fit(x - u * w * k, w * k, b.left, b.width) - b.left - (b.width - w) / 2}px,${fit(y - v * h * k, h * k, b.top, b.height) - b.top}px) scale(${k})`;
+}
+function startPinch(l) { // เริ่มใหม่ทุกครั้งที่จำนวนนิ้วเปลี่ยน รูปจึงไม่กระโดด
+  const m = $('.zoom img'), r = m.getBoundingClientRect(), c = mid(l); pinch = { s: r.width / m.offsetWidth, d: c.d, u: (c.x - r.left) / r.width, v: (c.y - r.top) / r.height };
+}
+const onPic = e => !ed && $('.zoom') && [...e.touches].every(t => t.target.closest && t.target.closest('.zoom'));
+$('#modal').addEventListener('touchstart', e => { if (onPic(e) && (e.touches.length > 1 || zoomed())) { if (swipe) $('.viewer').style.transform = ''; startPinch(e.touches); } else pinch = null; }, { passive: true });
+$('#modal').addEventListener('touchmove', e => {
+  if (e.touches.length > 1 && $('.zoom')) e.preventDefault(); // ไม่ให้ทั้งหน้าซูมตาม
+  if (!pinch || !$('.zoom')) return;
+  e.preventDefault(); const c = mid(e.touches), k = c.d && pinch.d ? Math.min(6, Math.max(1, pinch.s * c.d / pinch.d)) : pinch.s;
+  placePinch(k, pinch.u, pinch.v, c.x, c.y);
+}, { passive: false });
+for (const k of ['touchend', 'touchcancel']) $('#modal').addEventListener(k, e => {
+  if (!pinch) return; const m = $('.zoom img'); pinch = null; if (!m) return;
+  if (m.getBoundingClientRect().width / m.offsetWidth < 1.05) unpinch(); else if (e.touches.length && onPic(e)) startPinch(e.touches);
+});
+document.addEventListener('gesturestart', e => { if ($('.zoom')) e.preventDefault(); }); // Safari
+addEventListener('resize', () => { if (!$('#cap') || document.activeElement !== $('#cap')) unpinch(); });
+$('#modal').addEventListener('touchstart', e => { swipe = e.touches.length === 1 && !ed && viewing() && e.target.closest('.zoom:not(.big,.pinch)') && (!window.visualViewport || visualViewport.scale < 1.05) ? { x: e.touches[0].clientX, y: e.touches[0].clientY, d: 0 } : null; }, { passive: true });
 $('#modal').addEventListener('touchmove', e => { if (!swipe) return; if (e.touches.length > 1) { swipe = null; $('.viewer').style.transform = ''; return; } const t = e.touches[0], d = t.clientY - swipe.y; swipe.d = Math.abs(d) > Math.abs(t.clientX - swipe.x) ? d : 0; $('.viewer').style.transform = `translateY(${swipe.d}px)`; }, { passive: true });
 for (const k of ['touchend', 'touchcancel']) $('#modal').addEventListener(k, () => { if (!swipe) return; const go = k === 'touchend' && Math.abs(swipe.d) > 80; swipe = null; if (go) closeModal(); else if ($('.viewer')) $('.viewer').style.transform = ''; });
 
