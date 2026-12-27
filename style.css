@@ -73,9 +73,10 @@ ul ul,ul ol,ol ul,ol ol{margin:0!important}.txt a,.qv a,.ans a{color:var(--accen
 .ce{display:block;min-height:5.6em;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;tab-size:4;outline:none;cursor:text}.ce.void::before{content:attr(data-ph);color:var(--sub);float:left;height:0;pointer-events:none}.qe:only-child .ce{min-height:45dvh}.jot{min-height:15em;margin-top:4px}div.f{font-size:.9375rem;color:var(--sub);margin-top:14px}.jot{color:var(--ink);font-size:calc(1rem*var(--nz,1))}.serif{font-family:Georgia,serif}
 /* รูปในข้อความ: วางตัวเหมือนตัวอักษรหนึ่งตัว ขนาด s m l f */
 .pi,.pf{display:inline-block;vertical-align:bottom;max-width:100%;margin:2px 4px 2px 0}.pf button{display:block;max-width:100%;color:var(--sub)}.pf small{display:block;color:var(--sub);font-size:.875rem;white-space:normal}
-.pi,.pf img{--ph:110px;max-width:min(100% - 4px,var(--ph)*3.6);max-height:var(--ph);width:auto;height:auto;border-radius:6px;min-width:24px;min-height:24px;cursor:pointer}.pf img{display:block}
+.pi,.pf img{--ph:110px;max-width:min(100% - 4px,var(--ph)*3.6);max-height:var(--ph);width:auto;height:auto;border-radius:6px;min-width:24px;min-height:24px;cursor:pointer}.pf img{display:block;max-width:min(100%,var(--ph)*3.6)}.pf{max-width:calc(100% - 4px)}
 :is(.pi,.pf).s,.pf.s img{--ph:64px}:is(.pi,.pf).l,.pf.l img{--ph:240px}:is(.pi,.pf).f,.pf.f :is(img,button){width:calc(100% - 4px);max-width:100%;max-height:none}
-@media(max-width:600px){.pi,.pf img{--ph:96px}:is(.pi,.pf).s,.pf.s img{--ph:56px}:is(.pi,.pf).l,.pf.l img{--ph:200px}}
+/* iPhone แนวตั้ง: รูปสไลด์ 4:3 ขนาดกลางได้แถวละ 3 รูป (53px = ขอบซ้ายขวาของกล่อง, .6em = ช่องว่างระหว่างรูป) */
+@media(max-width:600px){.pi,.pf img{--ph:min(96px,((100vw - 53px - .6em)/3 - 4px)*.745)}:is(.pi,.pf).s,.pf.s img{--ph:56px}:is(.pi,.pf).l,.pf.l img{--ph:200px}}
 .rs :is(p,li){white-space:pre-wrap}.nl{display:block;height:1.9em}
 .qe.part{border:0;padding:0;margin-top:18px}.part .ln{align-items:center;border-bottom:2px solid var(--accent)}.part .in{color:var(--accent);font-weight:700}
 .dv{display:flex;align-items:center;gap:12px;margin:20px 0 8px;font-weight:700;font-size:1.125em;color:var(--accent);user-select:none;-webkit-user-select:none}.dv::before{content:"";order:0;flex:0 0 20px;height:2px;background:currentColor;opacity:.4}.dv::after{content:"";order:1;flex:1;height:2px;background:currentColor;opacity:.4}.dv .hd{order:2;font-size:1rem}
