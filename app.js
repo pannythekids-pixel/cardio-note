@@ -680,8 +680,8 @@ async function openPic(id, b) {
   if (!i) return;
   const copy = whichCopy(b, id), t = document.activeElement, back = t && t.matches('.ce') ? { box: (t.closest('.qe') || t).dataset.id || JOT, at: t.selectionStart } : null, u = await photoUrl(id);
   pic = { item: i.id, id, back, copy }; const p = picOf(), cap = p.cap || '';
-  $('#modal').innerHTML = `<div class="viewer" role="dialog" aria-label="รูป"><button class="x" data-act="closemodal" aria-label="ปิด" title="ปิด (Esc)">✕</button><div class="zoom"><img src="${u}" alt="${esc(cap || 'รูปประกอบ')}" title="คลิกเพื่อขยาย"></div><div class="vfile"></div>
-  <div class="vbar"><input class="in" id="cap" value="${esc(cap)}" placeholder="คำอธิบายรูป ไม่ใส่ก็ได้" aria-label="คำอธิบายรูป"><div class="chips">${p.q ? Object.entries(SIZES).map(([k, v]) => `<button class="chip" data-act="picsize" data-v="${k}" aria-label="ขนาดใน note: ${v}" title="ขนาดใน note" aria-pressed="${(p.size || 'm') === k}">${v}</button>`).join('') : ''}<button class="chip" data-act="retouch">ครอบ / ปิดดำ</button><button class="link" data-act="droppic">${copies(i, id) > 1 ? 'ลบรูปที่คลิก' : 'ลบรูป'}</button></div></div></div>`;
+  $('#modal').innerHTML = `<div class="viewer" role="dialog" aria-label="รูป"><button class="x" data-act="closemodal" aria-label="ปิด" title="ปิด (Esc)">✕</button><div class="zoom"><img src="${u}" alt="${esc(cap || 'รูปประกอบ')}" title="คลิกเพื่อขยาย"></div><button class="more" data-act="picmenu" aria-label="ขนาดไฟล์ คำอธิบาย ขนาดรูป ลบรูป" aria-expanded="false">⋯</button><div class="vopts"><button class="link vhide" data-act="picmenu">ซ่อน</button><div class="vfile"></div>
+  <div class="vbar"><input class="in" id="cap" value="${esc(cap)}" placeholder="คำอธิบายรูป ไม่ใส่ก็ได้" aria-label="คำอธิบายรูป"><div class="chips">${p.q ? Object.entries(SIZES).map(([k, v]) => `<button class="chip" data-act="picsize" data-v="${k}" aria-label="ขนาดใน note: ${v}" title="ขนาดใน note" aria-pressed="${(p.size || 'm') === k}">${v}</button>`).join('') : ''}<button class="chip" data-act="retouch">ครอบ / ปิดดำ</button><button class="link" data-act="droppic">${copies(i, id) > 1 ? 'ลบรูปที่คลิก' : 'ลบรูป'}</button></div></div></div></div>`;
   $('.zoom img').onclick = zoomPic; if (t) t.blur(); moveTags(); noZoom(); fileInfo();
 }
 /* ขนาดไฟล์ในหน้ารูปใหญ่ พร้อมปุ่มลดขนาดถ้าลดได้จริง ใช้กับรูปที่อยู่ใน Drive แล้วได้ด้วย */
@@ -817,9 +817,9 @@ function unpinch() { const z = $('.zoom.pinch'); if (z) { z.classList.remove('pi
 function placePinch(k, u, v, x, y) {
   const z = $('.zoom'), m = z.firstChild, w = m.offsetWidth, h = m.offsetHeight;
   if (k <= 1) return unpinch();
-  z.classList.add('pinch'); z.scrollTop = z.scrollLeft = 0; z.style.height = Math.min(h * k, parseFloat(getComputedStyle(z).maxHeight)) + 'px';
+  z.classList.add('pinch'); z.scrollTop = z.scrollLeft = 0; const most = parseFloat(getComputedStyle(z).maxHeight); if (most) z.style.height = Math.min(h * k, most) + 'px'; // เต็มจอ: พื้นที่คงที่
   const b = z.getBoundingClientRect(), fit = (at, size, from, room) => size <= room ? from + (room - size) / 2 : Math.min(from, Math.max(from + room - size, at));
-  m.style.transform = `translate(${fit(x - u * w * k, w * k, b.left, b.width) - b.left - (b.width - w) / 2}px,${fit(y - v * h * k, h * k, b.top, b.height) - b.top}px) scale(${k})`;
+  m.style.transform = `translate(${fit(x - u * w * k, w * k, b.left, b.width) - b.left - m.offsetLeft}px,${fit(y - v * h * k, h * k, b.top, b.height) - b.top - m.offsetTop}px) scale(${k})`;
 }
 function startPinch(l) { // เริ่มใหม่ทุกครั้งที่จำนวนนิ้วเปลี่ยน รูปจึงไม่กระโดด
   const m = $('.zoom img'), r = m.getBoundingClientRect(), c = mid(l); pinch = { s: r.width / m.offsetWidth, d: c.d, u: (c.x - r.left) / r.width, v: (c.y - r.top) / r.height };
@@ -836,9 +836,13 @@ for (const k of ['touchend', 'touchcancel']) $('#modal').addEventListener(k, e =
   if (!pinch) return; const m = $('.zoom img'); pinch = null; if (!m) return;
   if (m.getBoundingClientRect().width / m.offsetWidth < 1.05) unpinch(); else if (e.touches.length && onPic(e)) startPinch(e.touches);
 });
+/* iPhone: แตะรูปขณะเปิดเมนู = ซ่อนเมนู, เมนูอยู่เหนือคีย์บอร์ดเสมอเวลาพิมพ์คำอธิบาย */
+$('#modal').addEventListener('click', e => { if (e.target.closest('.zoom') && $('.viewer.menu')) ACT.picmenu(); });
+function liftMenu() { const o = $('.vopts'); if (o) o.style.setProperty('--lift', Math.max(0, $('#modal').clientHeight - vv.offsetTop - vv.height) + 'px'); }
+if (vv) for (const k of ['resize', 'scroll']) vv.addEventListener(k, liftMenu);
 document.addEventListener('gesturestart', e => { if ($('.zoom')) e.preventDefault(); }); // Safari
 addEventListener('resize', () => { if (!$('#cap') || document.activeElement !== $('#cap')) unpinch(); });
-$('#modal').addEventListener('touchstart', e => { swipe = e.touches.length === 1 && !ed && viewing() && e.target.closest('.zoom:not(.big,.pinch)') && (!window.visualViewport || visualViewport.scale < 1.05) ? { x: e.touches[0].clientX, y: e.touches[0].clientY, d: 0 } : null; }, { passive: true });
+$('#modal').addEventListener('touchstart', e => { swipe = e.touches.length === 1 && !ed && viewing() && e.target.closest('.viewer:not(.menu) .zoom:not(.big,.pinch)') && (!window.visualViewport || visualViewport.scale < 1.05) ? { x: e.touches[0].clientX, y: e.touches[0].clientY, d: 0 } : null; }, { passive: true });
 $('#modal').addEventListener('touchmove', e => { if (!swipe) return; if (e.touches.length > 1) { swipe = null; $('.viewer').style.transform = ''; return; } const t = e.touches[0], d = t.clientY - swipe.y; swipe.d = Math.abs(d) > Math.abs(t.clientX - swipe.x) ? d : 0; $('.viewer').style.transform = `translateY(${swipe.d}px)`; }, { passive: true });
 for (const k of ['touchend', 'touchcancel']) $('#modal').addEventListener(k, () => { if (!swipe) return; const go = k === 'touchend' && Math.abs(swipe.d) > 80; swipe = null; if (go) closeModal(); else if ($('.viewer')) $('.viewer').style.transform = ''; });
 
@@ -992,6 +996,7 @@ const ACT = {
   photo(b) { openPic(b.dataset.photo || b.dataset.pic || b.dataset.pi, b).catch(e => toast(e.message === 'no drive' ? 'ต่อ Google Drive ก่อนเปิดรูป' : e.message)); },
   pickbig() { picks = []; placePick(); },
   async picksmall() { const l = picks; picks = []; placePick(); for (const p of l) { const id = await replacePic(p.item, p.id, p.small); if (id) tagSize(id); } },
+  picmenu() { const v = $('.viewer'), on = v.classList.toggle('menu'); v.querySelector('.more').setAttribute('aria-expanded', on); if (!on) $('#cap').blur(); },
   picsize(b) { const p = picOf(); if (!p) return; p.size = b.dataset.v; touch(S.items[pic.item]); document.querySelectorAll(`.pi[data-pi="${pic.id}"], .pf:has(> [data-photo="${pic.id}"])`).forEach(m => { m.classList.remove(...Object.keys(SIZES)); m.classList.add(p.size); }); document.querySelectorAll('[data-act=picsize]').forEach(x => x.setAttribute('aria-pressed', x === b)); },
   droppic() {
     const i = S.items[pic.item], p = picOf(), c = pic.copy, f = p && c && copies(i, p.id) > 1 && fields(i).find(q => q.id === c.box);
