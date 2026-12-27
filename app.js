@@ -112,7 +112,7 @@ function arrange(l, top) {
   return l.map(i => groups.get(homeKey(i)).shift());
 }
 const rowsOf = all => [
-  arrange(all.filter(i => i.type === 'note').sort((a, b) => (a.title || '').localeCompare(b.title || '', 'th'))),
+  arrange(all.filter(i => i.type === 'note').sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'th'))),
   arrange(all.filter(i => i.type === 'case').sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.edited - a.edited), true)
 ];
 /* ids คือแถวที่เห็นอยู่ตอนลาก แถวที่การค้นหาหรือ tag ซ่อนไว้อยู่ที่เดิม */
@@ -191,7 +191,7 @@ async function sendItem(id, leaving) {
     for (const [k, o] of Object.entries(mine.order || {})) if (!both[k] || both[k].t < o.t) { both[k] = o; more = true; }
     S.items[id].order = both; if (more) mark(id);
   } else if (!mine.deleted) {
-    const copy = { ...mine, id: uid(), rev: 0, title: (mine.title || '') + ' (ฉบับจากเครื่องนี้)' };
+    const copy = { ...mine, id: uid(), rev: 0, title: nameOf(mine) + ' (ฉบับจากเครื่องนี้)' };
     S.items[copy.id] = copy; mark(copy.id);
     if (S.open === id) S.open = copy.id;
     toast('note นี้ถูกแก้จากอีกเครื่อง เก็บไว้ให้ทั้งสองฉบับ');
@@ -360,6 +360,16 @@ function boxes(i) {
   }
   return out;
 }
+/* ชื่อที่แสดง: note ที่ไม่ได้ตั้งชื่อใช้หัวข้อแรก ถ้าไม่มีหัวข้อใช้บรรทัดแรกที่พิมพ์ */
+function nameOf(i) {
+  const pick = l => l.map(t => t.trim()).find(Boolean) || '';
+  const name = pick([i.title || '', ...i.qs.filter(q => q.lv !== PART).map(q => q.q)]);
+  if (name) return name;
+  const line = pick([i.practical, i.content, ...i.qs.map(q => q.a)].flatMap(t => plain(modern(t)).split('\n')).map(l => LINE.exec(l)[3]));
+  return line.length > 60 ? line.slice(0, 60).trim() + '…' : line;
+}
+/* note ที่มีกล่องเดียวและไม่มีหัวข้อ: ไม่แสดงแถวหัวข้อ จะได้ไม่สับสนกับชื่อ note (S.named = กล่องที่เพิ่งกดขอใส่หัวข้อ) */
+const lone = i => { const l = boxes(i); return i.type === 'note' && l.length === 1 && l[0].lv === HEAD && !l[0].q.trim() && l[0].id !== S.named; };
 function fold(i) {
   const l = boxes(i);
   if (l.length !== i.qs.length) { i.qs = l; i.practical = ''; i.content = ''; touch(i); }
@@ -410,7 +420,7 @@ function rowsHtml() {
   const words = S.find.toLowerCase().split(/\s+/).filter(Boolean);
   const all = live().filter(i => within(i, S.sec, S.id) && (!S.tag || (i.tags || []).includes(S.tag)) && words.every(w => hay(i).includes(w)));
   const can = SEC[S.sec] && S.id !== 'none'; // "ทั้งหมด" กับ "ไม่ระบุ" รวมหลายหมวด จึงไม่มีลำดับของตัวเอง
-  const row = i => { const b = `<button class="item" data-act="open" data-id="${i.id}"${can ? ' data-own' : ''} aria-current="${S.open === i.id}"><b>${esc(i.title || 'ยังไม่มีชื่อ')}</b><span>${esc(meta(i))}</span></button>`; return can ? `<div class="unit row" data-v="${i.id}">${b}<i class="hd"></i></div>` : b; };
+  const row = i => { const b = `<button class="item" data-act="open" data-id="${i.id}"${can ? ' data-own' : ''} aria-current="${S.open === i.id}"><b>${esc(nameOf(i) || 'ยังไม่มีชื่อ')}</b><span>${esc(meta(i))}</span></button>`; return can ? `<div class="unit row" data-v="${i.id}">${b}<i class="hd"></i></div>` : b; };
   const list = l => can && l.length ? `<div class="own" data-sec="rows">${l.map(row).join('')}</div>` : l.map(row).join('');
   const [notes, cases] = rowsOf(all);
   if (all.length) return list(notes) + (cases.length && S.sec !== 'conf' ? '<h2>จาก Conference</h2>' : '') + list(cases);
@@ -469,15 +479,15 @@ const sizeHtml = () => '<span class="size"><button class="chip" data-act="nzoom"
 function viewHtml(i) {
   const isCase = i.type === 'case';
   const sec = (h, b) => b ? `<h2>${h}</h2>${b}` : '';
-  const list = S.qview === 'list', opened = q => list === S.flip.has(q.id), all = boxes(i);
+  const list = S.qview === 'list', opened = q => list === S.flip.has(q.id), all = boxes(i), one = lone(i);
   const has = (q, m) => m === 'Q' ? isAsk(q) : (q.q + q.a).includes(m);
   const marks = [...MARKS, 'Q'].filter(m => all.some(q => has(q, m)) && !(m === 'Q' && all.every(q => q.lv === PART || has(q, m))));
   if (!marks.includes(S.mark)) S.mark = '';
   const chip = (act, v, t, on) => `<button class="chip" data-act="${act}" data-v="${v}" aria-pressed="${on}">${t}</button>`;
-  const qa = blank(i) ? '<button class="in start" data-act="start">คลิกเพื่อเริ่มพิมพ์</button>' : all.length ? `<div class="qh"><div class="chips">${marks.length ? chip('mark', '', 'ทุกกล่อง', !S.mark) + marks.map(m => chip('mark', m, m, S.mark === m)).join('') : ''}</div><div class="chips">${chip('qview', 'full', 'เต็ม', !list)}${chip('qview', 'list', 'List', list)}</div></div>
-  <div class="own${list ? ' qlist' : ''}" data-sec="qs">` + all.filter(q => !S.mark || (q.lv !== PART && has(q, S.mark))).map(q => q.lv === PART ? `<div class="dv unit" data-v="${esc(q.id)}" data-own><span>${esc(q.q)}</span><i class="hd"></i></div>` : `<details class="qv unit${isAsk(q) ? ' isq' : ''}" data-v="${esc(q.id)}"${opened(q) ? ' open' : ''}><summary data-own><span>${isAsk(q) ? '<i class="qb">Q</i>' : ''}${q.q.trim() ? esc(q.q) : '<span class="muted">ยังไม่มีชื่อหัวข้อ</span>'}${LV[q.lv] && q.lv !== 'me' ? ` <span class="lv ${q.lv}">${LV[q.lv]}</span>` : ''}${q.asked ? ' <span class="muted">ถามแล้ว</span>' : ''}</span><i class="hd"></i></summary>${bodyHtml(i, q, true)}</details>`).join('') + '</div>' : '';
+  const qa = blank(i) ? '<button class="in start" data-act="start">คลิกเพื่อเริ่มพิมพ์</button>' : all.length ? `<div class="qh"><div class="chips">${marks.length ? chip('mark', '', 'ทุกกล่อง', !S.mark) + marks.map(m => chip('mark', m, m, S.mark === m)).join('') : ''}</div>${one ? '' : `<div class="chips">${chip('qview', 'full', 'เต็ม', !list)}${chip('qview', 'list', 'List', list)}</div>`}</div>
+  <div class="own${list && !one ? ' qlist' : ''}" data-sec="qs">` + (one ? `<div class="qv unit" data-v="${esc(all[0].id)}">${bodyHtml(i, all[0], true)}</div>` : all.filter(q => !S.mark || (q.lv !== PART && has(q, S.mark))).map(q => q.lv === PART ? `<div class="dv unit" data-v="${esc(q.id)}" data-own><span>${esc(q.q)}</span><i class="hd"></i></div>` : `<details class="qv unit${isAsk(q) ? ' isq' : ''}" data-v="${esc(q.id)}"${opened(q) ? ' open' : ''}><summary data-own><span>${isAsk(q) ? '<i class="qb">Q</i>' : ''}${q.q.trim() ? esc(q.q) : '<span class="muted">ยังไม่มีชื่อหัวข้อ</span>'}${LV[q.lv] && q.lv !== 'me' ? ` <span class="lv ${q.lv}">${LV[q.lv]}</span>` : ''}${q.asked ? ' <span class="muted">ถามแล้ว</span>' : ''}</span><i class="hd"></i></summary>${bodyHtml(i, q, true)}</details>`).join('')) + '</div>' : '';
   const txt = t => t && t.trim() ? `<div class="txt">${rich(t, true, i)}</div>` : '';
-  return `<div class="head">${DRAWER}<button class="link back" data-act="back">กลับ</button><h1>${esc(i.title || 'ยังไม่มีชื่อ')}</h1>${sizeHtml()}<button class="link" data-act="edit">แก้ไข</button></div>
+  return `<div class="head">${DRAWER}<button class="link back" data-act="back">กลับ</button><h1>${esc(nameOf(i) || 'ยังไม่มีชื่อ')}</h1>${sizeHtml()}<button class="link" data-act="edit">แก้ไข</button></div>
   <p class="muted abt">${esc(about(i))}</p>
   ${isCase ? sec('สิ่งที่จด', txt(bodyText(i, fields(i)[0]))) : qa}${sec('รูป', photosHtml(i))}${isCase ? qa : ''}
   ${i.qs.some(isQ) ? '<button class="btn pri wide" data-act="quizthis">เริ่มถามชุดนี้</button>' : ''}`;
@@ -486,7 +496,7 @@ const qeHtml = (q, n) => {
   const head = q.lv === HEAD, tools = `<button class="bin" data-act="delq" data-n="${n}" aria-label="ลบกล่อง" title="ลบกล่อง"></button><i class="hd"></i>`;
   const name = (t, ph) => `<textarea class="in" rows="1" data-q="${n}" data-k="q" placeholder="${ph}" aria-label="${t}">${esc(q.q)}</textarea>`;
   if (q.lv === PART) return `<div class="qe part unit" data-id="${esc(q.id)}" data-v="${esc(q.id)}"><div class="ln">${name('ชื่อส่วน', 'ชื่อส่วน เช่น General')}${tools}</div></div>`;
-  return `<div class="qe unit" data-id="${esc(q.id)}" data-v="${esc(q.id)}"><div class="ln"><button class="kind${head ? '' : ' q'}" data-act="boxkind" data-n="${n}" aria-label="${head ? 'เปลี่ยนเป็นคำถาม' : 'เปลี่ยนเป็นหัวข้อ'}">${head ? 'หัวข้อ' : 'Q'}</button>${name(head ? 'ชื่อหัวข้อ' : 'คำถาม', (head ? 'ชื่อหัวข้อ' : 'คำถาม') + ' แล้วกด Enter')}${tools}</div>
+  return `<div class="qe unit${lone(cur()) ? ' lone' : ''}" data-id="${esc(q.id)}" data-v="${esc(q.id)}"><div class="ln"><button class="kind${head ? '' : ' q'}" data-act="boxkind" data-n="${n}" aria-label="${head ? 'เปลี่ยนเป็นคำถาม' : 'เปลี่ยนเป็นหัวข้อ'}">${head ? 'หัวข้อ' : 'Q'}</button>${name(head ? 'หัวข้อในกล่อง' : 'คำถาม', head ? 'หัวข้อในกล่อง (ไม่ใส่ก็ได้)' : 'คำถาม แล้วกด Enter')}${tools}</div>
   <div class="body"><note-text class="in ce" data-q="${n}" data-k="a" data-ph="${head ? 'เนื้อหา ขึ้นต้นด้วย - เพื่อทำ bullet' : 'คำตอบ คือสิ่งที่จะจด'}" aria-label="${head ? 'เนื้อหา' : 'คำตอบ'}">${editText(cur(), q.a)}</note-text></div>
   ${head ? '' : `<select class="in" data-q="${n}" data-k="lv" aria-label="ใช้กับใคร">${Object.entries(LV).map(([k, v]) => `<option value="${k}"${q.lv === k ? ' selected' : ''}>${k === 'me' ? v : 'ไว้ถาม ' + v}</option>`).join('')}</select>`}</div>`;
 };
@@ -496,7 +506,7 @@ function editHtml(i) {
   const isCase = i.type === 'case';
   const qa = `${isCase ? '<h2>หัวข้อและคำถาม</h2>' : ''}<div id="qs" class="own" data-sec="qs">${i.qs.map(qeHtml).join('')}</div><div class="two three"><button class="btn" data-act="addq" data-v="h">+ หัวข้อ</button><button class="btn" data-act="addq" data-v="q">+ Q</button><button class="btn" data-act="addq" data-v="s">+ แบ่งส่วน</button></div><p class="muted">Tab ขยับเข้า, Shift+Tab ขยับออก, พิมพ์ - แล้วเว้นวรรคเพื่อทำ bullet, Ctrl/⌘+Enter ขึ้นกล่องใหม่, Ctrl/⌘+V วางรูปตรงที่เคอร์เซอร์อยู่ แล้วเลื่อนรูปด้วย spacebar กับ Enter ได้</p>`;
   const tags = [...new Set([...TAGS, ...live('note').flatMap(x => x.tags || [])])];
-  return `<div class="head">${DRAWER}<input class="title" data-k="title" placeholder="${isCase ? 'ชื่อเคส' : 'ชื่อเรื่อง'}" aria-label="ชื่อเรื่อง" value="${esc(i.title)}"><button class="sync" data-act="settings">${syncText()}</button><button class="chip wideonly" data-act="full">${fullText()}</button><button class="link" data-act="done">เสร็จ</button></div>
+  return `<div class="head">${DRAWER}<input class="title" data-k="title" placeholder="${isCase ? 'ชื่อเคส' : 'ชื่อ note'}" aria-label="${isCase ? 'ชื่อเคส' : 'ชื่อ note'}" value="${esc(i.title)}"><button class="sync" data-act="settings">${syncText()}</button><button class="chip wideonly" data-act="full">${fullText()}</button><button class="link" data-act="done">เสร็จ</button></div>
   <details class="meta"${S.meta ? ' open' : ''}><summary><span id="about">${esc(about(i) || 'ยังไม่ระบุ Topic')}</span> <b>แก้รายละเอียด</b></summary>
   ${isCase ? `<div class="chips">${lists().conf.map(k => `<button class="chip" data-act="kind" data-v="${esc(k.id)}" aria-pressed="${kindId(i) === k.id}">${esc(k.name)}</button>`).join('')}</div>` : ''}
   <label class="f">Topic<select class="in" data-k="topic"><option value="">ไม่ระบุ</option>${topicTree().map(t => `<option value="${esc(t.id)}"${i.topic === t.id ? ' selected' : ''}>${parentOf(t.id) ? '\u2003' : ''}${esc(t.name)}</option>`).join('')}<optgroup label="${SEC.misc.title}">${lists().misc.map(t => `<option value="${esc(t.id)}"${i.topic === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup></select></label>
@@ -529,13 +539,13 @@ function quizHtml() {
   const grp = (t, h) => h ? `<optgroup label="${t}">${h}</optgroup>` : '';
   const secOpts = k => (k === 'topic' ? topicTree() : lists()[k]).filter(t => have.some(i => within(i, k, t.id))).map(t => opt(k + ':' + t.id, k === 'topic' ? topicName(t.id) : t.name)).join('');
   let body;
-  if (c) body = `<p class="muted"><span class="lv ${c.q.lv}">${LV[c.q.lv]}</span> ${esc(c.i.title)} · ข้อ ${z.at + 1} จาก ${z.order.length}</p><div class="big">${esc(c.q.q)}</div>
+  if (c) body = `<p class="muted"><span class="lv ${c.q.lv}">${LV[c.q.lv]}</span> ${esc(nameOf(c.i))} · ข้อ ${z.at + 1} จาก ${z.order.length}</p><div class="big">${esc(c.q.q)}</div>
     ${z.show ? `<div class="ans"><b>เฉลย</b>${bodyHtml(c.i, c.q) || '<p>ยังไม่ได้ใส่เฉลย</p>'}</div>` : '<button class="btn wide" data-act="show">ดูเฉลย</button>'}
     <div class="two"><button class="btn" data-act="asked" aria-pressed="${!!c.q.asked}">${c.q.asked ? 'ยกเลิก "ถามแล้ว"' : 'ถามแล้ว'}</button><button class="btn pri" data-act="next">ข้อถัดไป</button></div>`;
   else if (!allQs().length) body = '<p class="muted">ยังไม่มีคำถาม เพิ่มได้จากหน้า Note หรือ จดเร็ว</p>';
   else body = `<p>${z.order.length ? 'ถามครบชุดนี้แล้ว' : 'ไม่มีคำถามที่ตรงกับตัวกรองนี้'}</p><div class="two"><button class="btn" data-act="reshuffle">เริ่มใหม่</button><button class="btn" data-act="clearasked">ล้างเครื่องหมาย "ถามแล้ว"</button></div>`;
   return `${MENU}<div class="head"><h1>คำถาม${S.id ? ': ' + LV[S.id] : ''}</h1></div>
-  <select class="in" id="qsrc" aria-label="ชุดคำถาม"><option value="">จากทุก note และทุกเคส</option>${grp('Topic', secOpts('topic'))}${grp('Conference', secOpts('conf'))}${grp(SEC.misc.title, secOpts('misc'))}${grp('เฉพาะเรื่อง', have.map(i => opt('item:' + i.id, i.title || 'ยังไม่มีชื่อ')).join(''))}</select>
+  <select class="in" id="qsrc" aria-label="ชุดคำถาม"><option value="">จากทุก note และทุกเคส</option>${grp('Topic', secOpts('topic'))}${grp('Conference', secOpts('conf'))}${grp(SEC.misc.title, secOpts('misc'))}${grp('เฉพาะเรื่อง', have.map(i => opt('item:' + i.id, nameOf(i) || 'ยังไม่มีชื่อ')).join(''))}</select>
   <label class="ck"><input type="checkbox" id="qhide"${z.hide ? ' checked' : ''}> ซ่อนข้อที่ถามแล้ว</label>${body}`;
 }
 
@@ -829,7 +839,7 @@ function leave() { // รายการที่เปิดใหม่แต�
     if (empty(i) && !i.rev && !S.busy && !S.tries[i.id]) { delete S.items[i.id]; delete S.dirty[i.id]; persist(); }
     else if (n !== i.qs.length && (i.edited || 0) !== spare) touch(i);
   }
-  S.edit = false;
+  S.edit = false; S.named = '';
 }
 function unfold(id, on) { S.unfold = S.unfold.filter(x => x !== id); if (on) S.unfold.push(id); ls.set('unfold', S.unfold); }
 const word = (sec = S.sec, id = S.id) => sec === 'topic' && parentOf(id) ? 'หัวข้อย่อย' : SEC[sec].word;
@@ -887,14 +897,17 @@ const ACT = {
     S.items[i.id] = i; S.open = i.id; S.edit = true; S.meta = false; render();
     document.querySelector('[data-k=title]').focus();
   },
-  del() { const i = cur(); if (!confirm('ลบ "' + (i.title || 'ยังไม่มีชื่อ') + '"? รูปจะยังอยู่ใน Google Drive')) return; i.deleted = true; touch(i); S.open = null; S.edit = false; render(); },
+  del() { const i = cur(); if (!confirm('ลบ "' + (nameOf(i) || 'ยังไม่มีชื่อ') + '"? รูปจะยังอยู่ใน Google Drive')) return; i.deleted = true; touch(i); S.open = null; S.edit = false; render(); },
   kind(b) { cur().kind = b.dataset.v; touch(cur()); repaint(); },
   nt(b) { const i = cur(), t = b.dataset.v; i.tags = i.tags.includes(t) ? i.tags.filter(x => x !== t) : [...i.tags, t]; touch(i); repaint(); },
   addtag() { $('#tagnew').innerHTML = '<input class="in" id="tagin" placeholder="ชื่อ tag แล้วกด Enter" aria-label="ชื่อ tag ใหม่">'; $('#tagin').focus(); },
   addq(b) { // at = ลำดับที่จะแทรก ถ้าไม่ระบุคือท้ายสุด
     const i = cur(), v = b.dataset.v, n = b.at === undefined ? i.qs.length : b.at;
-    i.qs.splice(n, 0, v === HEAD || v === PART ? blankQ('', v) : blankQ()); touch(i); repaint();
-    const t = document.querySelector(`[data-q="${n}"][data-k=q]`); t.focus({ preventScroll: true }); t.closest('.qe').scrollIntoView({ block: 'nearest' });
+    const same = v !== PART && lone(i) && blank(i); // กล่องเดียวที่ยังว่าง: ใช้กล่องนั้นเลย ไม่เพิ่มอีกกล่อง
+    if (same) { S.named = i.qs[0].id; if (v !== HEAD) i.qs[0].lv = blankQ().lv; }
+    else i.qs.splice(n, 0, v === HEAD || v === PART ? blankQ('', v) : blankQ());
+    touch(i); repaint();
+    const t = document.querySelector(`[data-q="${same ? 0 : n}"][data-k=q]`); t.focus({ preventScroll: true }); t.closest('.qe').scrollIntoView({ block: 'nearest' });
   },
   full(b) { S.full = !S.full; b.textContent = fullText(); $('main').classList.toggle('full', S.full); regrow(); },
   nzoom(b) { S.nzoom = Math.min(2, Math.max(.7, Math.round((S.nzoom + .1 * b.dataset.v) * 10) / 10)); ls.set('nzoom', S.nzoom); look(); regrow(); toast(`ขนาดอักษรใน note ${Math.round(S.nzoom * 100)}%`); },
@@ -1030,6 +1043,7 @@ document.addEventListener('input', e => {
   if (t.dataset.q !== undefined) i.qs[+t.dataset.q][t.dataset.k] = v; else i[t.dataset.k] = v;
   if ($('#about')) $('#about').textContent = about(i) || 'ยังไม่ระบุ Topic';
   if (t.matches('.qe textarea')) grow(t);
+  const row = document.querySelector('.item[aria-current=true] b'); if (row) row.textContent = nameOf(i) || 'ยังไม่มีชื่อ';
   touch(i);
 });
 document.addEventListener('change', e => {
